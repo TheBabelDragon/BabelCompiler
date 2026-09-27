@@ -158,15 +158,17 @@ class TestChecksum(unittest.TestCase):
             "6c47c22e0d41e8d46e3f20068d7c016f5782e56ec49a1ccb119d40e21d2cc766",
         )
 
-    def test_checksum_is_of_hebrew_form(self):
-        # Checksum is always taken on the post-transliteration string
+    def test_checksum_of_hebrew_form(self):
+        # The original application always checksums the post-transliteration
+        # (Hebrew) string, never the raw English input.
         heb = self.cipher.transliterate_english_to_hebrew("Hello")
+        self.assertEqual(heb, "העללו")
         self.assertEqual(
-            self.cipher.checksum("Hello"),
             self.cipher.checksum(heb),
-        )  # same because "Hello".upper() path yields same heb, but
-        # more importantly the public API of the original script
-        # checksums the Hebrew text after transliteration.
+            "6c47c22e0d41e8d46e3f20068d7c016f5782e56ec49a1ccb119d40e21d2cc766",
+        )
+        # Raw English produces a different digest (expected)
+        self.assertNotEqual(self.cipher.checksum("Hello"), self.cipher.checksum(heb))
 
 
 class TestUnicodeHandling(unittest.TestCase):
