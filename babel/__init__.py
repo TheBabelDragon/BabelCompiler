@@ -1,9 +1,8 @@
 # -*- coding: utf-8 -*-
 """
-BabelForge IR package (Sprint 2).
+BabelForge package (Sprint 2 + Sprint 3).
 
-Reference realisation of the Babel semantic model defined in
-``spec/babel_ir.md``.
+Tree IR, reference interpreter, bytecode compiler, and stack VM.
 """
 
 from .ir import (
@@ -52,6 +51,9 @@ from .ir import (
     Call,
 )
 from .interpreter import Interpreter, EvalError
+from .bytecode import Op, Instruction, CodeObject, Closure
+from .compiler import Compiler, CompileError
+from .vm import VM, VMError
 
 __all__ = [
     "Type",
@@ -99,4 +101,12 @@ __all__ = [
     "Call",
     "Interpreter",
     "EvalError",
+    "Op",
+    "Instruction",
+    "CodeObject",
+    "Closure",
+    "Compiler",
+    "CompileError",
+    "VM",
+    "VMError",
 ]
