@@ -180,7 +180,7 @@ class Interpreter:
             return self._eval(expr.left, env) == self._eval(expr.right, env)
 
         if isinstance(expr, IsEmpty):
-            return len(self._eval(expr.value, env))
+            return len(self._eval(expr.value, env)) == 0
 
         if isinstance(expr, Add):
             return self._eval(expr.left, env) + self._eval(expr.right, env)
