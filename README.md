@@ -12,14 +12,15 @@ The Angelic Cipher is the first workload that forces us to build the compiler, I
 
 | Item | Status |
 |------|--------|
-| Repository created | ✅ |
 | Pure computational reference | ✅ `reference/angelic_cipher.py` |
 | UI separated | ✅ `apps/pythonista_app.py` |
-| Golden test suite (reference) | ✅ 23 tests, all passing |
+| Golden test suite (reference) | ✅ |
 | Behavioral specification | ✅ `spec/cipher_behavior.md` |
-| **Babel semantic model & IR** | ✅ `spec/babel_ir.md` + `babel/` |
-| **IR interpreter** | ✅ matches golden vectors |
-| **Cipher lowered to IR** | ✅ `babel/programs/angelic_cipher_ir.py` |
+| Babel semantic model & IR | ✅ `spec/babel_ir.md` + `babel/ir.py` |
+| IR interpreter | ✅ matches golden vectors |
+| Cipher lowered to IR | ✅ `babel/programs/angelic_cipher_ir.py` |
+| **Bytecode + compiler** | ✅ `babel/bytecode.py` + `babel/compiler.py` |
+| **Stack VM** | ✅ `babel/vm.py` — matches golden vectors |
 | MIT License | ✅ |
 
 ---
@@ -31,21 +32,26 @@ BabelForge/
 ├── README.md
 ├── LICENSE
 ├── reference/
-│   └── angelic_cipher.py      # oracle / golden reference (no UI)
+│   └── angelic_cipher.py       # oracle / golden reference
 ├── apps/
-│   └── pythonista_app.py     # Pythonista UI only; calls the reference
+│   └── pythonista_app.py
 ├── spec/
-│   ├── cipher_behavior.md    # language-independent contract
-│   └── babel_ir.md           # Babel IR semantic model (Sprint 2)
+│   ├── cipher_behavior.md      # language-independent contract
+│   ├── babel_ir.md             # tree IR semantic model
+│   └── babel_vm.md             # bytecode + stack VM (Sprint 3)
 ├── babel/
-│   ├── ir.py                 # IR node definitions
-│   ├── interpreter.py        # reference interpreter
+│   ├── ir.py                   # tree IR nodes
+│   ├── interpreter.py          # tree-IR interpreter
+│   ├── bytecode.py             # opcodes + CodeObject
+│   ├── compiler.py             # tree IR → bytecode
+│   ├── vm.py                   # stack VM
 │   └── programs/
-│       └── angelic_cipher_ir.py  # cipher lowered to IR
+│       └── angelic_cipher_ir.py
 ├── tests/
-│   ├── test_cipher.py        # golden vectors against the reference
-│   └── test_babel_ir.py      # IR interpreter vs reference oracle
-└── examples/                 # (future)
+│   ├── test_cipher.py          # reference oracle
+│   ├── test_babel_ir.py        # IR interpreter vs oracle
+│   └── test_vm.py              # VM vs oracle
+└── examples/
 ```
 
 ---
@@ -53,20 +59,19 @@ BabelForge/
 ## Quick start
 
 ```bash
-# Run the full golden test suite (reference + IR)
+# Full golden suite: reference + IR interpreter + VM
 PYTHONPATH=. python3 -m unittest discover -s tests -v
 ```
 
-All tests must pass.  They are the oracle against which every later
-implementation (BabelForge VM, accelerator, RTL) will be checked.
+All layers must agree bit-for-bit.
 
 ---
 
-## Roadmap (high level)
+## Roadmap
 
 0. **Sprint 1** (done) — reference + tests + behavioral spec
-1. **Sprint 2** (done) — Babel semantic model & IR + reference interpreter
-2. **Sprint 3** — BabelForge VM (linearised / stack or register interpreter for the IR)
+1. **Sprint 2** (done) — Babel semantic model & IR + tree interpreter
+2. **Sprint 3** (done) — BabelForge VM (bytecode + stack interpreter)
 3. Identify accelerator-worthy operations
 4. Tiny vector engine → matrix / systolic array
 5. ISA freeze
