@@ -14,10 +14,11 @@ We do **not** start by designing silicon.
 | Tree IR + interpreter | ✅ Sprint 2 |
 | Bytecode + stack VM | ✅ Sprint 3 |
 | Tiny vector engine | ✅ Sprint 4 |
-| **ISA v0.1 frozen** | ✅ Sprint 5 — encodings + binary format |
+| ISA v0.1 frozen | ✅ Sprint 5 |
+| **Memory hierarchy** | ✅ Sprint 6 — five-space model, ~42 KB on-chip |
 | MIT License | ✅ |
 
-**All layers agree bit-for-bit:** reference ≡ IR ≡ VM ≡ vector ≡ ISA binary round-trip.
+**Oracle chain:** reference ≡ IR ≡ VM ≡ vector ≡ ISA binary ≡ memory-backed path.
 
 ---
 
@@ -33,32 +34,26 @@ PYTHONPATH=. python3 -m unittest discover -s tests -v
 
 ```
 babel/
-  ir.py  interpreter.py
-  bytecode.py  compiler.py  vm.py
-  vector.py
-  isa.py                         # ISA v0.1 codec + freeze checks
+  ir.py  interpreter.py  bytecode.py  compiler.py  vm.py
+  vector.py  isa.py  memory.py
   programs/
 spec/
   cipher_behavior.md  babel_ir.md  babel_vm.md
-  accelerator.md  babel_isa.md   # frozen ISA
+  accelerator.md  babel_isa.md  memory_hierarchy.md
 tests/
   test_cipher.py  test_babel_ir.py  test_vm.py
-  test_vector.py  test_isa.py
+  test_vector.py  test_isa.py  test_memory.py
 ```
 
 ---
 
 ## Roadmap
 
-0. Sprint 1 (done) — reference + tests + behavioral spec
-1. Sprint 2 (done) — Babel IR + tree interpreter
-2. Sprint 3 (done) — bytecode + stack VM
-3. Sprint 4 (done) — accelerator ops + tiny vector engine
-4. Sprint 5 (done) — **ISA freeze v0.1**
-5. Memory hierarchy exploration
-6. SystemVerilog RTL
-7. FPGA bring-up
-8. ASIC preparation
+0–5. Sprints 1–5 (done) — reference → IR → VM → vector → ISA freeze
+6. Sprint 6 (done) — **memory hierarchy**
+7. SystemVerilog RTL
+8. FPGA bring-up
+9. ASIC preparation
 
 ---
 
