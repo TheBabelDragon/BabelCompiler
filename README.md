@@ -2,7 +2,7 @@
 
 Experimental compiler / runtime / accelerator stack whose **first reference workload** is the Ultimate Angelic Cipher.
 
-We do **not** start by designing silicon.
+We do **not** start by designing silicon — but we have arrived at RTL.
 
 ---
 
@@ -15,17 +15,22 @@ We do **not** start by designing silicon.
 | Bytecode + stack VM | ✅ Sprint 3 |
 | Tiny vector engine | ✅ Sprint 4 |
 | ISA v0.1 frozen | ✅ Sprint 5 |
-| **Memory hierarchy** | ✅ Sprint 6 — five-space model, ~42 KB on-chip |
+| Memory hierarchy | ✅ Sprint 6 (~42 KB on-chip) |
+| **SystemVerilog RTL** | ✅ Sprint 7 — core + 5 memory ports |
 | MIT License | ✅ |
-
-**Oracle chain:** reference ≡ IR ≡ VM ≡ vector ≡ ISA binary ≡ memory-backed path.
 
 ---
 
-## Quick start
+## Quick start (software)
 
 ```bash
 PYTHONPATH=. python3 -m unittest discover -s tests -v
+```
+
+## RTL simulation
+
+```bash
+iverilog -g2012 -o sim rtl/src/*.sv rtl/tb/tb_babel_core.sv && vvp sim
 ```
 
 ---
@@ -33,25 +38,20 @@ PYTHONPATH=. python3 -m unittest discover -s tests -v
 ## Layout
 
 ```
-babel/
-  ir.py  interpreter.py  bytecode.py  compiler.py  vm.py
-  vector.py  isa.py  memory.py
-  programs/
-spec/
-  cipher_behavior.md  babel_ir.md  babel_vm.md
-  accelerator.md  babel_isa.md  memory_hierarchy.md
-tests/
-  test_cipher.py  test_babel_ir.py  test_vm.py
-  test_vector.py  test_isa.py  test_memory.py
+babel/          # Python: IR, VM, vector, ISA, memory
+rtl/
+  src/          # SystemVerilog modules
+  tb/           # Testbench
+spec/           # Design docs
+tests/          # Golden software suite
 ```
 
 ---
 
 ## Roadmap
 
-0–5. Sprints 1–5 (done) — reference → IR → VM → vector → ISA freeze
-6. Sprint 6 (done) — **memory hierarchy**
-7. SystemVerilog RTL
+0–6. Sprints 1–6 (done)
+7. Sprint 7 (done) — **SystemVerilog RTL**
 8. FPGA bring-up
 9. ASIC preparation
 
