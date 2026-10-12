@@ -1,62 +1,33 @@
 # BabelForge
 
-Experimental compiler / runtime / accelerator stack whose **first reference workload** is the Ultimate Angelic Cipher.
+Experimental compiler / runtime / accelerator stack — Ultimate Angelic Cipher first workload.
 
-We do **not** start by designing silicon — but we have arrived at RTL.
-
----
-
-## Current status
+## Status
 
 | Item | Status |
 |------|--------|
-| Reference oracle | ✅ |
-| Tree IR + interpreter | ✅ Sprint 2 |
-| Bytecode + stack VM | ✅ Sprint 3 |
-| Tiny vector engine | ✅ Sprint 4 |
-| ISA v0.1 frozen | ✅ Sprint 5 |
-| Memory hierarchy | ✅ Sprint 6 (~42 KB on-chip) |
-| **SystemVerilog RTL** | ✅ Sprint 7 — core + 5 memory ports |
-| MIT License | ✅ |
+| Reference → IR → VM → vector → ISA | ✅ Sprints 1–5 |
+| Memory hierarchy | ✅ Sprint 6 |
+| SystemVerilog RTL | ✅ Sprint 7 |
+| **FPGA bring-up (iCE40)** | ✅ Sprint 8 |
 
----
-
-## Quick start (software)
+## Software tests
 
 ```bash
 PYTHONPATH=. python3 -m unittest discover -s tests -v
 ```
 
-## RTL simulation
+## FPGA (iCEBreaker)
 
 ```bash
-iverilog -g2012 -o sim rtl/src/*.sv rtl/tb/tb_babel_core.sv && vvp sim
+cd fpga/ice40 && make && make prog
+PYTHONPATH=../.. python3 ../host/loader.py /dev/ttyUSB1 --program --tables --run
 ```
-
----
-
-## Layout
-
-```
-babel/          # Python: IR, VM, vector, ISA, memory
-rtl/
-  src/          # SystemVerilog modules
-  tb/           # Testbench
-spec/           # Design docs
-tests/          # Golden software suite
-```
-
----
 
 ## Roadmap
 
-0–6. Sprints 1–6 (done)
-7. Sprint 7 (done) — **SystemVerilog RTL**
-8. FPGA bring-up
-9. ASIC preparation
-
----
+0–8 done · 9 ASIC preparation
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT
