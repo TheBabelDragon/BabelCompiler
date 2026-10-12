@@ -10,16 +10,14 @@ We do **not** start by designing silicon.
 
 | Item | Status |
 |------|--------|
-| Reference oracle | ✅ `reference/angelic_cipher.py` |
-| Behavioral spec | ✅ `spec/cipher_behavior.md` |
+| Reference oracle | ✅ |
 | Tree IR + interpreter | ✅ Sprint 2 |
 | Bytecode + stack VM | ✅ Sprint 3 |
-| **Accelerator analysis** | ✅ `spec/accelerator.md` |
-| **Tiny vector engine** | ✅ `babel/vector.py` |
-| **Vector cipher path** | ✅ matches golden vectors |
+| Tiny vector engine | ✅ Sprint 4 |
+| **ISA v0.1 frozen** | ✅ Sprint 5 — encodings + binary format |
 | MIT License | ✅ |
 
-**All layers agree bit-for-bit:** reference ≡ IR interpreter ≡ VM ≡ vector engine.
+**All layers agree bit-for-bit:** reference ≡ IR ≡ VM ≡ vector ≡ ISA binary round-trip.
 
 ---
 
@@ -35,16 +33,17 @@ PYTHONPATH=. python3 -m unittest discover -s tests -v
 
 ```
 babel/
-  ir.py  interpreter.py          # tree IR
-  bytecode.py  compiler.py  vm.py  # stack VM
-  vector.py                      # tiny vector engine (Sprint 4)
+  ir.py  interpreter.py
+  bytecode.py  compiler.py  vm.py
+  vector.py
+  isa.py                         # ISA v0.1 codec + freeze checks
   programs/
-    angelic_cipher_ir.py
-    angelic_cipher_vector.py
 spec/
-  cipher_behavior.md  babel_ir.md  babel_vm.md  accelerator.md
+  cipher_behavior.md  babel_ir.md  babel_vm.md
+  accelerator.md  babel_isa.md   # frozen ISA
 tests/
-  test_cipher.py  test_babel_ir.py  test_vm.py  test_vector.py
+  test_cipher.py  test_babel_ir.py  test_vm.py
+  test_vector.py  test_isa.py
 ```
 
 ---
@@ -54,13 +53,12 @@ tests/
 0. Sprint 1 (done) — reference + tests + behavioral spec
 1. Sprint 2 (done) — Babel IR + tree interpreter
 2. Sprint 3 (done) — bytecode + stack VM
-3. Sprint 4 (done) — accelerator-worthy ops + tiny vector engine
-4. Tiny vector engine → matrix / systolic array (continue)
-5. ISA freeze
-6. Memory hierarchy exploration
-7. SystemVerilog RTL
-8. FPGA bring-up
-9. ASIC preparation
+3. Sprint 4 (done) — accelerator ops + tiny vector engine
+4. Sprint 5 (done) — **ISA freeze v0.1**
+5. Memory hierarchy exploration
+6. SystemVerilog RTL
+7. FPGA bring-up
+8. ASIC preparation
 
 ---
 
