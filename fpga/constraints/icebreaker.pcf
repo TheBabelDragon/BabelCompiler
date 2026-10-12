@@ -1,0 +1,8 @@
+# iCEBreaker board pin constraints (iCE40 UP5K)
+set_io clk_12m  35
+set_io btn_n    10
+set_io uart_rx  6
+set_io uart_tx  9
+set_io led[0]   11
+set_io led[1]   37
+set_io led[2]   27
