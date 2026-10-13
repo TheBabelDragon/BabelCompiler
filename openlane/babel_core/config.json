@@ -1,0 +1,23 @@
+{
+  "DESIGN_NAME": "babel_core",
+  "VERILOG_FILES": [
+    "dir::src/babel_pkg.sv",
+    "dir::src/imem.sv",
+    "dir::src/scratchpad.sv",
+    "dir::src/table_rom.sv",
+    "dir::src/vbuf.sv",
+    "dir::src/host_if.sv",
+    "dir::src/decoder.sv",
+    "dir::src/vector_unit.sv",
+    "dir::src/stack_core.sv",
+    "dir::src/babel_core.sv"
+  ],
+  "CLOCK_PORT": "clk",
+  "CLOCK_PERIOD": 20.0,
+  "FP_SIZING": "absolute",
+  "DIE_AREA": "0 0 400 400",
+  "CORE_AREA": "10 10 390 390",
+  "QUIT_ON_TIMING_VIOLATIONS": false,
+  "QUIT_ON_MAGIC_DRC": false,
+  "QUIT_ON_LVS_ERROR": false
+}
