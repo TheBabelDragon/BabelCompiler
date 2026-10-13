@@ -50,7 +50,7 @@ def build_rot13_program() -> Program:
     )
     fn = FunctionDef(
         name="rot13",
-        params=(["text", STRING] if False else (("text", STRING),)),
+        params=(("text", STRING),),
         body=body,
         return_type=STRING,
     )
