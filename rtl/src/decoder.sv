@@ -32,6 +32,7 @@ module decoder
       OP_JUMP,
       OP_JUMP_IF_FALSE,
       OP_RETURN,
+      OP_SHA256,
       OP_VLK,
       OP_VHK,
       OP_VSCAN: instr.illegal = 1'b0;

@@ -1,20 +1,14 @@
 # BabelForge
 
-Experimental compiler / runtime / accelerator stack — Angelic Cipher + ROT13 workloads.
+Experimental compiler / runtime / accelerator stack.
 
-## Status
-
-Sprints 1–9 complete (oracle → ASIC prep). Sprint 10: second workload, OpenLane, SHA-256 stub.
-
-**98 tests** — both workloads match across IR / VM / ISA.
+**Workloads:** Ultimate Angelic Cipher · ROT13  
+**Path:** oracle → IR → VM → vector → ISA → RTL → FPGA → ASIC  
+**Crypto:** iterative SHA-256 HW (FIPS 180-4 model verified)
 
 ```bash
 PYTHONPATH=. python3 -m unittest discover -s tests -v
 ```
-
-## Layout
-
-`babel/` `rtl/` `fpga/` `asic/` `openlane/` `spec/` `tests/` `reference/`
 
 ## License
 
