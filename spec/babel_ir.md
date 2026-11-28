@@ -1,13 +1,16 @@
 # Babel IR — Semantic Model (Sprint 2)
 
 This document defines the **Babel intermediate representation** used by
-BabelForge.  The first workload expressed in the IR is the Ultimate
+BabelCompiler.  The first workload expressed in the IR is the Ultimate
 Angelic Cipher; every later stage (VM, accelerator boundary, RTL) will
 consume programs written in this IR or a refinement of it.
 
 The Python package `babel/` is the reference realisation of the model.
 Its interpreter must produce results identical to the golden test suite
 in `tests/test_cipher.py`.
+
+For the versioned contract view of what is implemented vs. not claimed,
+see [docs/ir-contract.md](../docs/ir-contract.md).
 
 ---
 
@@ -194,7 +197,9 @@ Those belong to later sprints (VM, accelerator boundary, ISA).
 
 ## 7. Evolution
 
-Sprint 3 will introduce a stack-based or register-based VM that
-interprets a linearised form of this IR.  Ops that survive into the VM
-will keep the same names and semantics so that the golden tests remain
-the single source of truth.
+Sprint 3 introduced a stack-based VM that interprets a linearised form of
+this IR.  Ops that survive into the VM keep the same names and semantics so
+that the golden tests remain the single source of truth.
+
+See also [docs/ir-contract.md](../docs/ir-contract.md) for the formalized
+contract view of capabilities and non-claims.
