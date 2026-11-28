@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-BabelForge stack VM (Sprint 3).
+BabelCompiler stack VM (Sprint 3).
 
 Interprets ``CodeObject`` bytecode produced by ``babel.compiler``.
 Must match the tree-IR interpreter (and therefore the reference oracle)
