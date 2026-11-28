@@ -2,7 +2,7 @@ name: test
 
 on:
   push:
-    branches: [main, "ribbit-*", "sprint-*"]
+    branches: [main, "ribbit-*", "sprint-*", "feat/*"]
   pull_request:
     branches: [main]
 
