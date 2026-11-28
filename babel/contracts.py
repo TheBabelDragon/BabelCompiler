@@ -2,10 +2,14 @@
 """
 RIBBIT — Reproducible Invariants, Behavioral Boundaries, and Independent Tests.
 
-Explicit transformation contracts for BabelForge oracle operations.
+Explicit transformation contracts for BabelCompiler oracle operations.
 A declared claim is not a verified result. Round-trip success alone does not
 prove injectivity. Presence of an inverse function does not prove reversibility
 under the documented preconditions.
+
+RIBBIT is a verification/contracts capability within BabelCompiler. It is not
+the compiler architecture, not the runtime, and does not replace BabelForge
+execution authorization.
 """
 
 from __future__ import annotations
@@ -65,7 +69,7 @@ class OpContract:
 
 # Canonical contracts for the Ultimate Angelic Cipher oracle (reference layer).
 # Derived from spec/cipher_behavior.md and GoblinMode adversarial findings
-# at BabelForge 387d8df. Do not invent properties the oracle does not have.
+# at baseline 387d8df. Do not invent properties the oracle does not have.
 
 ORACLE_CONTRACTS: dict[str, OpContract] = {
     "TRANSLITERATE": OpContract(
