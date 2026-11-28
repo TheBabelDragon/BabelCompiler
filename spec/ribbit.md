@@ -7,10 +7,14 @@ Baseline commit: `387d8dfbfe70ac7790e4ca73354aa1fbc6661d95`
 
 ## What this is
 
-Explicit, testable contracts for BabelForge oracle operations. GoblinMode
+Explicit, testable contracts for BabelCompiler oracle operations. GoblinMode
 (adversarial lab) demonstrated failures of informal reversibility claims;
 RIBBIT brings those engineering principles into the core contracts **without**
 vendoring GoblinMode’s application or UI.
+
+**RIBBIT is a verification/contracts capability.** It is not BabelCompiler’s
+runtime, not the compiler pipeline architecture, and does not replace
+BabelForge execution authorization or event journaling.
 
 ## Guarantees and their limits
 
@@ -61,7 +65,7 @@ Source: `babel/contracts.py`, aligned with `spec/cipher_behavior.md`.
 1. Prefer a minimal fixture (short input, single property).
 2. Place it in `tests/test_ribbit_contracts.py` (or a focused module).
 3. For intentional loss, assert the **diagnostic / contract flag**, not lossless behavior.
-4. Cite the GoblinMode finding only as provenance; adapt to BabelForge semantics.
+4. Cite the GoblinMode finding only as provenance; adapt to BabelCompiler semantics.
 
 Known counterexamples already encoded:
 
@@ -102,16 +106,16 @@ PYTHONPATH=. python3 -m unittest discover -s tests -v
 PYTHONPATH=. python3 -m unittest tests.test_ribbit_contracts -v
 ```
 
-## BabelForge × GoblinMode
+## BabelCompiler × GoblinMode
 
 | Project | Role |
 |---------|------|
-| **BabelForge** | Oracle, IR, VM, contracts, receipts, golden + RIBBIT tests |
+| **BabelCompiler** | IR, VM, contracts, receipts, golden + RIBBIT tests, hardware targets |
 | **GoblinMode** | Isolated adversarial lab, BabelPipe DSL, browser bench, receipt vectors |
 
 Evidence may be shared (fixtures, published findings). Implementation
 responsibility is not shared: do not copy GoblinMode’s UI or experimental
-internals into BabelForge.
+internals into BabelCompiler.
 
 ## What receipts prove / do not prove
 
