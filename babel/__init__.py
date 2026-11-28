@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
 """
-BabelForge package (Sprint 2 + Sprint 3).
+BabelCompiler package (IR, interpreter, bytecode compiler, stack VM).
 
 Tree IR, reference interpreter, bytecode compiler, and stack VM.
+Part of the BabelCompiler project within TheBabelDragon ecosystem.
 """
 
 from .ir import (
