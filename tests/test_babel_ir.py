@@ -233,10 +233,6 @@ class TestBabelIRSemantics(unittest.TestCase):
 
     def test_short_circuit_and(self):
         expr = self.And(self.Const(False, self.BOOL), self.Var("missing"))
-        self.assertEqual(self.Interpreter().eval(body), 15)
-
-    def test_short_circuit_and(self):
-        expr = self.And(self.Const(False, self.BOOL), self.Var("missing"))
         self.assertEqual(self.Interpreter().eval(expr), False)
 
     def test_short_circuit_or(self):
