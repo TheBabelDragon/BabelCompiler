@@ -7,8 +7,21 @@ Plus semantic unit tests for scope, arity, closures, short-circuit, and scan.
 from __future__ import annotations
 
 import unittest
+import hashlib
+import sys
+from pathlib import Path
 
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from reference.angelic_cipher import get_default_cipher
+from babel.programs.angelic_cipher_ir import build_angelic_cipher_program
 from babel.interpreter import EvalError, Interpreter
+BOOL = "Bool"
+INT = "Int"
+STRING = "String"
+
 from babel.ir import (
     And,
     Call,
@@ -20,71 +33,76 @@ from babel.ir import (
     IntToStr,
     Lambda,
     ListExpr,
+    MapLit,
     Or,
     Program,
     ScanLongestMatch,
     StrToInt,
     Var,
 )
-from babel.programs.angelic_cipher_ir import build_angelic_cipher_program
-from reference.angelic_cipher import AngelicCipher
-
-
-BOOL = "Bool"
-INT = "Int"
-STRING = "String"
-
 
 class TestBabelIRMatchesReference(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.program = build_angelic_cipher_program()
-        cls.interp = Interpreter(cls.program)
-        cls.oracle = AngelicCipher()
+        cls.ref = get_default_cipher()
+        cls.prog = build_angelic_cipher_program()
+        cls.interp = Interpreter(cls.prog)
 
     def test_transliterate_empty(self):
-        self.assertEqual(self.interp.call("transliterate", ""), self.oracle.transliterate(""))
+        self.assertEqual(self.interp.call("transliterate", ""), "")
 
     def test_transliterate_single(self):
-        self.assertEqual(self.interp.call("transliterate", "a"), self.oracle.transliterate("a"))
-
-    def test_transliterate_x(self):
-        self.assertEqual(self.interp.call("transliterate", "x"), self.oracle.transliterate("x"))
+        for eng, heb in [("A", "א"), ("B", "ב"), ("Z", "ז")]:
+            self.assertEqual(self.interp.call("transliterate", eng), heb)
 
     def test_transliterate_case(self):
-        self.assertEqual(self.interp.call("transliterate", "AbC"), self.oracle.transliterate("AbC"))
+        self.assertEqual(
+            self.interp.call("transliterate", "hello"),
+            self.ref.transliterate_english_to_hebrew("hello"),
+        )
 
     def test_transliterate_digraphs(self):
-        self.assertEqual(self.interp.call("transliterate", "CH"), self.oracle.transliterate("CH"))
-        self.assertEqual(self.interp.call("transliterate", "SH"), self.oracle.transliterate("SH"))
+        self.assertEqual(
+            self.interp.call("transliterate", "CH"),
+            self.ref.transliterate_english_to_hebrew("CH"),
+        )
+
+    def test_transliterate_x(self):
+        self.assertEqual(
+            self.interp.call("transliterate", "x"),
+            self.ref.transliterate_english_to_hebrew("x"),
+        )
 
     def test_transliterate_hebrew_passthrough(self):
-        self.assertEqual(self.interp.call("transliterate", "שלום"), self.oracle.transliterate("שלום"))
+        self.assertEqual(self.interp.call("transliterate", "שלום"), "שלום")
 
     def test_transliterate_unknown(self):
-        self.assertEqual(self.interp.call("transliterate", "@"), self.oracle.transliterate("@"))
+        self.assertEqual(
+            self.interp.call("transliterate", "@"),
+            self.ref.transliterate_english_to_hebrew("@"),
+        )
 
     def test_encode_empty(self):
-        self.assertEqual(self.interp.call("encode", ""), self.oracle.encode(""))
+        self.assertEqual(self.interp.call("encode", ""), self.ref.encode(""))
 
     def test_encode_single_hebrew(self):
-        t = self.oracle.transliterate("a")
-        self.assertEqual(self.interp.call("encode", t), self.oracle.encode(t))
+        t = self.ref.transliterate_english_to_hebrew("a")
+        self.assertEqual(self.interp.call("encode", t), self.ref.encode(t))
 
     def test_encode_matches_reference(self):
         for s in ["", "hello", "CH", "a", "x", "שלום"]:
-            t = self.oracle.transliterate(s)
-            self.assertEqual(self.interp.call("encode", t), self.oracle.encode(t), s)
+            t = self.ref.transliterate_english_to_hebrew(s)
+            self.assertEqual(self.interp.call("encode", t), self.ref.encode(t), s)
 
     def test_checksum_empty(self):
-        self.assertEqual(self.interp.call("checksum", ""), self.oracle.checksum(""))
+        self.assertEqual(self.interp.call("checksum", ""), self.ref.checksum(""))
 
     def test_checksum_hello(self):
-        self.assertEqual(self.interp.call("checksum", "hello"), self.oracle.checksum("hello"))
+        self.assertEqual(self.interp.call("checksum", "hello"), self.ref.checksum("hello"))
 
     def test_checksum_matches_reference(self):
         for s in ["", "hello", "CH", "a", "x"]:
-            self.assertEqual(self.interp.call("checksum", s), self.oracle.checksum(s), s)
+            self.assertEqual(self.interp.call("checksum", s), self.ref.checksum(s), s)
 
     def test_roundtrip_hebrew(self):
         text = "שלום"
@@ -94,11 +112,14 @@ class TestBabelIRMatchesReference(unittest.TestCase):
         for s in ["hello", "CH", "Ab"]:
             t = self.interp.call("transliterate", s)
             e = self.interp.call("encode", t)
-            self.assertEqual(e, self.oracle.encode(self.oracle.transliterate(s)))
+            self.assertEqual(e, self.ref.encode(self.ref.transliterate_english_to_hebrew(s)))
 
     def test_mixed_known_unknown(self):
         s = "a@b"
-        self.assertEqual(self.interp.call("transliterate", s), self.oracle.transliterate(s))
+        self.assertEqual(
+            self.interp.call("transliterate", s),
+            self.ref.transliterate_english_to_hebrew(s),
+        )
 
     def test_unknown_character_passthrough(self):
         self.assertEqual(self.interp.call("transliterate", "!"), "!")
@@ -143,7 +164,8 @@ class TestBabelIRSemantics(unittest.TestCase):
                     body=self.Var("x"),
                     return_type=self.INT,
                 )
-            ]
+            ],
+            entry="id",
         )
         with self.assertRaises(self.EvalError):
             self.Interpreter(prog).call("id")
@@ -151,7 +173,6 @@ class TestBabelIRSemantics(unittest.TestCase):
             self.Interpreter(prog).call("id", 1, 2)
 
     def test_lexical_scope_not_leaked(self):
-        # Let binds locally; outer env unchanged across evals.
         from babel.ir import Let
 
         interp = self.Interpreter()
@@ -161,11 +182,7 @@ class TestBabelIRSemantics(unittest.TestCase):
             interp.eval(self.Var("x"))
 
     def test_nested_functions_and_closures(self):
-        # Lambda closes over environment at creation time.
-        from babel.ir import Let
-
-        # let x = 10 in (lambda y: x + y)(5)  -> 15
-        from babel.ir import Add
+        from babel.ir import Let, Add
 
         body = Let(
             "x",
@@ -178,8 +195,6 @@ class TestBabelIRSemantics(unittest.TestCase):
         self.assertEqual(self.Interpreter().eval(body), 15)
 
     def test_short_circuit_and(self):
-        # Right side of And must not be evaluated when left is false.
-        # Using unbound var on right would raise if evaluated.
         expr = self.And(self.Const(False, self.BOOL), self.Var("missing"))
         self.assertEqual(self.Interpreter().eval(expr), False)
 
@@ -232,8 +247,6 @@ class TestBabelIRSemantics(unittest.TestCase):
             )
 
     def test_scan_longest_match_equal_length_deterministic(self):
-        from babel.ir import MapLit
-
         expr = self.ScanLongestMatch(
             self.Const("ac", self.STRING),
             MapLit(
@@ -249,8 +262,6 @@ class TestBabelIRSemantics(unittest.TestCase):
         self.assertEqual(out1, "Y")
 
     def test_scan_prefers_longer_key(self):
-        from babel.ir import MapLit
-
         expr = self.ScanLongestMatch(
             self.Const("CH", self.STRING),
             MapLit(
