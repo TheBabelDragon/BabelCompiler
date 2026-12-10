@@ -10,6 +10,21 @@ Experimental compiler / runtime / accelerator stack.
 PYTHONPATH=. python3 -m unittest discover -s tests -v
 ```
 
+## Current status
+
+| Item | Status |
+|------|--------|
+| Pure computational reference | ✅ `reference/angelic_cipher.py` |
+| Behavioral specification | ✅ `spec/cipher_behavior.md` |
+| **Babel semantic model & IR** | ✅ `spec/babel_ir.md` + `babel/ir.py` |
+| **IR interpreter** | ✅ matches reference oracle on golden vectors |
+| **Cipher lowered to IR** | ✅ `babel/programs/angelic_cipher_ir.py` |
+| BabelForge VM / bytecode | present on main (post–Sprint 2) |
+| RIBBIT transformation contracts | ✅ `spec/ribbit.md` |
+| MIT License | ✅ |
+
+Sprint 2 scope in this PR is the **semantic model, tree IR, reference interpreter, and lowered Angelic Cipher**. The IR contract in `spec/babel_ir.md` is authoritative.
+
 ## RIBBIT (transformation contracts)
 
 Oracle operations carry explicit contracts: declared claims vs verified results,
@@ -22,6 +37,19 @@ PYTHONPATH=. python3 -m unittest tests.test_ribbit_contracts -v
 
 GoblinMode is the adversarial lab for these properties; it is not a patch to
 this repository.
+
+## Roadmap (high level)
+
+0. **Sprint 1** (done) — reference + tests + behavioral spec
+1. **Sprint 2** (done) — Babel semantic model & IR + reference interpreter
+2. **Sprint 3** — BabelForge VM (linearised / stack interpreter for the IR)
+3. Identify accelerator-worthy operations
+4. Tiny vector engine → matrix / systolic array
+5. ISA freeze
+6. Memory hierarchy exploration
+7. SystemVerilog RTL
+8. FPGA bring-up
+9. ASIC preparation
 
 ## License
 
