@@ -1,72 +1,48 @@
 # BabelForge
 
-Experimental compiler / runtime / accelerator stack whose **first reference workload** is the Ultimate Angelic Cipher.
+Experimental compiler / runtime / accelerator stack.
 
-We do **not** start by designing silicon.
+**Workloads:** Ultimate Angelic Cipher · ROT13  
+**Path:** oracle → IR → VM → vector → ISA → RTL → FPGA → ASIC  
+**Crypto:** iterative SHA-256 HW (FIPS 180-4 model verified)
 
-The Angelic Cipher is the first workload that forces us to build the compiler, IR, VM, accelerator boundary and verification methodology correctly.
-
----
+```bash
+PYTHONPATH=. python3 -m unittest discover -s tests -v
+```
 
 ## Current status
 
 | Item | Status |
 |------|--------|
-| Repository created | ✅ |
 | Pure computational reference | ✅ `reference/angelic_cipher.py` |
-| UI separated | ✅ `apps/pythonista_app.py` |
-| Golden test suite (reference) | ✅ 23 tests, all passing |
 | Behavioral specification | ✅ `spec/cipher_behavior.md` |
-| **Babel semantic model & IR** | ✅ `spec/babel_ir.md` + `babel/` |
-| **IR interpreter** | ✅ matches golden vectors |
+| **Babel semantic model & IR** | ✅ `spec/babel_ir.md` + `babel/ir.py` |
+| **IR interpreter** | ✅ matches reference oracle on golden vectors |
 | **Cipher lowered to IR** | ✅ `babel/programs/angelic_cipher_ir.py` |
+| BabelForge VM / bytecode | present on main (post–Sprint 2) |
+| RIBBIT transformation contracts | ✅ `spec/ribbit.md` |
 | MIT License | ✅ |
 
----
+Sprint 2 scope in this PR is the **semantic model, tree IR, reference interpreter, and lowered Angelic Cipher**. The IR contract in `spec/babel_ir.md` is authoritative.
 
-## Repository layout
+## RIBBIT (transformation contracts)
 
-```
-BabelForge/
-├── README.md
-├── LICENSE
-├── reference/
-│   └── angelic_cipher.py      # oracle / golden reference (no UI)
-├── apps/
-│   └── pythonista_app.py     # Pythonista UI only; calls the reference
-├── spec/
-│   ├── cipher_behavior.md    # language-independent contract
-│   └── babel_ir.md           # Babel IR semantic model (Sprint 2)
-├── babel/
-│   ├── ir.py                 # IR node definitions
-│   ├── interpreter.py        # reference interpreter
-│   └── programs/
-│       └── angelic_cipher_ir.py  # cipher lowered to IR
-├── tests/
-│   ├── test_cipher.py        # golden vectors against the reference
-│   └── test_babel_ir.py      # IR interpreter vs reference oracle
-└── examples/                 # (future)
-```
-
----
-
-## Quick start
+Oracle operations carry explicit contracts: declared claims vs verified results,
+information-loss flags, and composition rules. Canonical receipts are versioned
+and deterministic. See [spec/ribbit.md](spec/ribbit.md).
 
 ```bash
-# Run the full golden test suite (reference + IR)
-PYTHONPATH=. python3 -m unittest discover -s tests -v
+PYTHONPATH=. python3 -m unittest tests.test_ribbit_contracts -v
 ```
 
-All tests must pass.  They are the oracle against which every later
-implementation (BabelForge VM, accelerator, RTL) will be checked.
-
----
+GoblinMode is the adversarial lab for these properties; it is not a patch to
+this repository.
 
 ## Roadmap (high level)
 
 0. **Sprint 1** (done) — reference + tests + behavioral spec
 1. **Sprint 2** (done) — Babel semantic model & IR + reference interpreter
-2. **Sprint 3** — BabelForge VM (linearised / stack or register interpreter for the IR)
+2. **Sprint 3** — BabelForge VM (linearised / stack interpreter for the IR)
 3. Identify accelerator-worthy operations
 4. Tiny vector engine → matrix / systolic array
 5. ISA freeze
@@ -75,8 +51,6 @@ implementation (BabelForge VM, accelerator, RTL) will be checked.
 8. FPGA bring-up
 9. ASIC preparation
 
----
-
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT
