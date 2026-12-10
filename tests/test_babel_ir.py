@@ -103,10 +103,14 @@ class TestBabelIRMatchesReference(unittest.TestCase):
         self.assertEqual(self.interp.call("decode", enc), text)
 
     def test_roundtrip_after_transliteration(self):
-        for src in ["hello", "CH", "X"]:
+        for src in ["hello", "HELLO", "CH", "X", "A1B!", "שלום", ""]:
             heb = self.interp.call("transliterate", src)
             enc = self.interp.call("encode", heb)
-            self.assertEqual(self.interp.call("decode", enc), heb)
+            self.assertEqual(
+                self.interp.call("decode", enc),
+                heb,
+                msg=f"failed for {src!r}",
+            )
 
     def test_encode_matches_reference(self):
         for src in ["hello", "שלום", "A1B!", "X", ""]:
@@ -125,9 +129,19 @@ class TestBabelIRMatchesReference(unittest.TestCase):
         self.assertEqual(self.interp.call("decode", enc), "1")
 
     def test_mixed_known_unknown(self):
-        heb = self.interp.call("transliterate", "A1")
-        enc = self.interp.call("encode", heb)
-        self.assertEqual(self.interp.call("decode", enc), heb)
+        # Hebrew + unknown digit + Hebrew: three positions, passthrough on '1'.
+        text = "א1ב"
+        enc = self.interp.call("encode", text)
+        self.assertEqual(len(enc), 3)
+        # Known letters encode to gematria values / pairs.
+        self.assertEqual(enc[0][0], "3")   # א
+        self.assertEqual(enc[1][0], "")    # '1' unknown → empty val
+        self.assertEqual(enc[2][0], "7")   # ב
+        # Unknown char passthrough metadata.
+        self.assertEqual(enc[1][1], ("", ""))
+        self.assertEqual(enc[1][2], (["1"], ["1"]))
+        # Decode recovers original mixed string.
+        self.assertEqual(self.interp.call("decode", enc), text)
 
     # ---- checksum -----------------------------------------------------
 
@@ -215,6 +229,10 @@ class TestBabelIRSemantics(unittest.TestCase):
                 [self.Const(5, self.INT)],
             ),
         )
+        self.assertEqual(self.Interpreter().eval(body), 15)
+
+    def test_short_circuit_and(self):
+        expr = self.And(self.Const(False, self.BOOL), self.Var("missing"))
         self.assertEqual(self.Interpreter().eval(body), 15)
 
     def test_short_circuit_and(self):
