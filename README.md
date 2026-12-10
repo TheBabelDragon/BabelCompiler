@@ -23,7 +23,7 @@ PYTHONPATH=. python3 -m unittest discover -s tests -v
 | RIBBIT transformation contracts | ✅ `spec/ribbit.md` |
 | MIT License | ✅ |
 
-Sprint 2 scope is the **semantic model, tree IR, reference interpreter, and lowered Angelic Cipher**. The IR contract in `spec/babel_ir.md` is authoritative.
+Sprint 2 scope in this PR is the **semantic model, tree IR, reference interpreter, and lowered Angelic Cipher**. The IR contract in `spec/babel_ir.md` is authoritative.
 
 ## RIBBIT (transformation contracts)
 

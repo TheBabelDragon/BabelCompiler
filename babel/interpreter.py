@@ -116,7 +116,10 @@ class Interpreter:
         if isinstance(expr, Get):
             container = self._eval(expr.container, env)
             index = self._eval(expr.index, env)
-            return container[index]
+            try:
+                return container[index]
+            except (IndexError, KeyError, TypeError) as e:
+                raise EvalError(f"Get failed: {e}") from e
 
         if isinstance(expr, Len):
             return len(self._eval(expr.value, env))
@@ -174,7 +177,10 @@ class Interpreter:
         if isinstance(expr, CharAt):
             s = self._eval(expr.value, env)
             i = self._eval(expr.index, env)
-            return s[i]
+            try:
+                return s[i]
+            except (IndexError, TypeError) as e:
+                raise EvalError(f"CharAt failed: {e}") from e
 
         if isinstance(expr, StrEq):
             return self._eval(expr.left, env) == self._eval(expr.right, env)
@@ -189,7 +195,11 @@ class Interpreter:
             return str(self._eval(expr.value, env))
 
         if isinstance(expr, StrToInt):
-            return int(self._eval(expr.value, env))
+            raw = self._eval(expr.value, env)
+            try:
+                return int(raw)
+            except (ValueError, TypeError) as e:
+                raise EvalError(f"StrToInt failed for {raw!r}: {e}") from e
 
         if isinstance(expr, If):
             cond = self._eval(expr.cond, env)
@@ -272,9 +282,10 @@ class Interpreter:
         """
         Left-to-right longest-match scan.
         Keys in *table* are tried longest-first at each position.
+        Equal-length keys are ordered lexicographically so ties are deterministic.
         Characters not covered by any key are emitted unchanged.
         """
-        keys = sorted(table.keys(), key=len, reverse=True)
+        keys = sorted(table.keys(), key=lambda k: (-len(k), k))
         out: List[str] = []
         i = 0
         n = len(text)
