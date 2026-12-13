@@ -34,10 +34,12 @@ conversion failures, and bytecode validation).
    a later sprint may replace it with a native `CHARS` opcode.
 6. **Bytecode verification.** A static pass (`verify_code`) runs before
    execution: opcode validity, const/local/code-pool indexes, jump
-   targets, free-slot indexes, stack underflow on every reachable path,
-   consistent stack depth at control-flow joins, and a reachable
-   `RETURN`.  Malformed bytecode raises structured `VMError` rather
-   than leaking Python exceptions.
+   targets (including rejection of reachable jump-to-end paths),
+   free-slot indexes validated against the enclosing frame at each
+   `MAKE_CLOSURE`, stack underflow on every reachable path, consistent
+   stack depth at control-flow joins, and a reachable `RETURN`.
+   Malformed bytecode raises structured `VMError` rather than leaking
+   Python exceptions.
 
 ---
 
