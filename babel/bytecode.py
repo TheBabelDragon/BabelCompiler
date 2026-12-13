@@ -188,8 +188,8 @@ def verify_code(code: CodeObject, *, _seen: Optional[set] = None) -> None:
     Checks:
       - opcode validity and non-negative immediates
       - constant / local / code-pool indexes
-      - free_slots indexes against defining-frame nlocals (nested only)
-      - jump targets in range
+      - free_slots structure and indexes vs enclosing nlocals at MAKE_CLOSURE
+      - jump targets in range; reachable jump-to-end rejected
       - stack underflow on every reachable path
       - consistent stack depth at control-flow joins
       - at least one reachable RETURN with a value on the stack
@@ -235,6 +235,10 @@ def verify_code(code: CodeObject, *, _seen: Optional[set] = None) -> None:
                     f"{code.name}@{i}: code_pool index {arg} out of range "
                     f"(pool size {len(code.code_pool)})"
                 )
+            nested = code.code_pool[arg]
+            _validate_free_slots_against_enclosing(
+                code.name, i, nested, code.nlocals
+            )
         elif op in (Op.JUMP, Op.JUMP_IF_FALSE, Op.JUMP_IF_TRUE):
             if arg < 0 or arg > n:
                 raise BytecodeError(
@@ -244,17 +248,25 @@ def verify_code(code: CodeObject, *, _seen: Optional[set] = None) -> None:
             if arg < 0:
                 raise BytecodeError(f"{code.name}@{i}: negative count {arg}")
 
-    # free_slots: each slot index must be non-negative (defining frame checked
-    # at MAKE_CLOSURE time against the enclosing code's nlocals by the VM).
-    for name, slot in code.free_slots:
-        if not isinstance(slot, int) or slot < 0:
+    for entry in code.free_slots:
+        if not isinstance(entry, tuple) or len(entry) != 2:
             raise BytecodeError(
-                f"{code.name}: invalid free_slot ({name!r}, {slot!r})"
+                f"{code.name}: free_slots entry must be (name, slot), got {entry!r}"
+            )
+        name, slot = entry
+        if not isinstance(name, str):
+            raise BytecodeError(
+                f"{code.name}: free_slots name must be str, got {name!r}"
+            )
+        if not isinstance(slot, int) or isinstance(slot, bool):
+            raise BytecodeError(
+                f"{code.name}: free_slots slot must be int, got {slot!r}"
+            )
+        if slot < 0:
+            raise BytecodeError(
+                f"{code.name}: free_slots slot must be non-negative, got {slot}"
             )
 
-    # Control-flow-aware stack depth analysis.
-    # depths[ip] = exact stack depth on every path reaching ip, or None if
-    # unreachable.  Joins must agree on a single depth.
     depths: List[Optional[int]] = [None] * n
     depths[0] = 0
     work = [0]
@@ -270,15 +282,16 @@ def verify_code(code: CodeObject, *, _seen: Optional[set] = None) -> None:
         instr = code.bytecode[ip]
         op, arg = instr.op, instr.arg
 
-        def _enqueue(target: int, depth: int) -> None:
+        def _enqueue(target: int, depth: int, from_ip: int = ip) -> None:
             if target < 0 or target > n:
                 raise BytecodeError(
-                    f"{code.name}@{ip}: jump target {target} out of range"
+                    f"{code.name}@{from_ip}: jump target {target} out of range"
                 )
             if target == n:
-                # Jump past end is only valid if nothing falls through;
-                # treat as unreachable end — not a return.
-                return
+                raise BytecodeError(
+                    f"{code.name}@{from_ip}: reachable path exits bytecode "
+                    f"without RETURN (target={target})"
+                )
             prev = depths[target]
             if prev is None:
                 depths[target] = depth
@@ -293,7 +306,6 @@ def verify_code(code: CodeObject, *, _seen: Optional[set] = None) -> None:
             has_return = True
             if stack < 1:
                 raise BytecodeError(f"{code.name}@{ip}: RETURN with empty stack")
-            # No fall-through.
             continue
 
         if op is Op.JUMP:
@@ -306,8 +318,8 @@ def verify_code(code: CodeObject, *, _seen: Optional[set] = None) -> None:
                     f"{code.name}@{ip}: stack underflow for {op.name}"
                 )
             after = stack - 1
-            _enqueue(arg, after)  # taken branch
-            _enqueue(ip + 1, after)  # fall-through
+            _enqueue(arg, after)
+            _enqueue(ip + 1, after)
             continue
 
         pops, pushes = _stack_effect(op, arg)
@@ -322,8 +334,37 @@ def verify_code(code: CodeObject, *, _seen: Optional[set] = None) -> None:
     if not has_return:
         raise BytecodeError(f"{code.name}: no reachable RETURN instruction")
 
-    # free_slots on nested code: slot indexes are relative to the *defining*
-    # frame, so we only check non-negativity above. Nested code itself is
-    # verified recursively.
     for nested in code.code_pool:
         verify_code(nested, _seen=_seen)
+
+
+def _validate_free_slots_against_enclosing(
+    enclosing_name: str,
+    instr_index: int,
+    nested: CodeObject,
+    enclosing_nlocals: int,
+) -> None:
+    """Reject free_slots that are not valid indexes into the enclosing frame."""
+    for entry in nested.free_slots:
+        if not isinstance(entry, tuple) or len(entry) != 2:
+            raise BytecodeError(
+                f"{enclosing_name}@{instr_index}: free_slots entry must be "
+                f"(name, slot), got {entry!r}"
+            )
+        name, slot = entry
+        if not isinstance(name, str):
+            raise BytecodeError(
+                f"{enclosing_name}@{instr_index}: free_slots name must be str, "
+                f"got {name!r}"
+            )
+        if not isinstance(slot, int) or isinstance(slot, bool):
+            raise BytecodeError(
+                f"{enclosing_name}@{instr_index}: free_slots slot must be int, "
+                f"got {slot!r}"
+            )
+        if slot < 0 or slot >= enclosing_nlocals:
+            raise BytecodeError(
+                f"{enclosing_name}@{instr_index}: free_slots slot {slot} out of "
+                f"range for enclosing nlocals={enclosing_nlocals} "
+                f"(name={name!r})"
+            )
