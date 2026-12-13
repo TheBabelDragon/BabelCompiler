@@ -51,7 +51,7 @@ from .ir import (
     Call,
 )
 from .interpreter import Interpreter, EvalError
-from .bytecode import Op, Instruction, CodeObject, Closure
+from .bytecode import Op, Instruction, CodeObject, Closure, BytecodeError, verify_code
 from .compiler import Compiler, CompileError
 from .vm import VM, VMError
 
@@ -105,6 +105,8 @@ __all__ = [
     "Instruction",
     "CodeObject",
     "Closure",
+    "BytecodeError",
+    "verify_code",
     "Compiler",
     "CompileError",
     "VM",
