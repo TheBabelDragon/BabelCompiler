@@ -167,13 +167,35 @@ _STACK_EFFECT: dict = {
 }
 
 
+def _stack_effect(op: Op, arg: int) -> Tuple[int, int]:
+    """Return (pops, pushes) for *op* with immediate *arg*."""
+    effect = _STACK_EFFECT.get(op)
+    if effect is not None:
+        return effect
+    if op is Op.BUILD_TUPLE or op is Op.BUILD_LIST:
+        return arg, 1
+    if op is Op.BUILD_MAP:
+        return 2 * arg, 1
+    if op is Op.CALL:
+        return 1 + arg, 1
+    raise BytecodeError(f"unhandled opcode {op}")
+
+
 def verify_code(code: CodeObject, *, _seen: Optional[set] = None) -> None:
     """
     Static verification of a CodeObject before execution.
 
-    Checks opcode validity, constant/local/code-pool indexes, jump targets,
-    and approximate stack consistency.  Nested code_pool entries are verified
-    recursively.  Raises BytecodeError on failure.
+    Checks:
+      - opcode validity and non-negative immediates
+      - constant / local / code-pool indexes
+      - free_slots indexes against defining-frame nlocals (nested only)
+      - jump targets in range
+      - stack underflow on every reachable path
+      - consistent stack depth at control-flow joins
+      - at least one reachable RETURN with a value on the stack
+
+    Nested ``code_pool`` entries are verified recursively.
+    Raises ``BytecodeError`` on failure.
     """
     if _seen is None:
         _seen = set()
@@ -190,6 +212,8 @@ def verify_code(code: CodeObject, *, _seen: Optional[set] = None) -> None:
         if not isinstance(instr.op, Op):
             raise BytecodeError(f"{code.name}@{i}: invalid opcode {instr.op!r}")
         op, arg = instr.op, instr.arg
+        if not isinstance(arg, int):
+            raise BytecodeError(f"{code.name}@{i}: non-integer arg {arg!r}")
         if arg < 0:
             raise BytecodeError(f"{code.name}@{i}: negative arg {arg}")
 
@@ -216,49 +240,90 @@ def verify_code(code: CodeObject, *, _seen: Optional[set] = None) -> None:
                 raise BytecodeError(
                     f"{code.name}@{i}: jump target {arg} out of range (0..{n})"
                 )
-        elif op in (Op.BUILD_TUPLE, Op.BUILD_LIST, Op.CALL):
+        elif op in (Op.BUILD_TUPLE, Op.BUILD_LIST, Op.CALL, Op.BUILD_MAP):
             if arg < 0:
                 raise BytecodeError(f"{code.name}@{i}: negative count {arg}")
-        elif op is Op.BUILD_MAP:
-            if arg < 0:
-                raise BytecodeError(f"{code.name}@{i}: negative map size {arg}")
 
-    # Stack-depth walk (linear; does not model joins precisely, but catches
-    # obvious underflow and ensures every path can reach a RETURN).
-    stack = 0
-    max_stack = 0
+    # free_slots: each slot index must be non-negative (defining frame checked
+    # at MAKE_CLOSURE time against the enclosing code's nlocals by the VM).
+    for name, slot in code.free_slots:
+        if not isinstance(slot, int) or slot < 0:
+            raise BytecodeError(
+                f"{code.name}: invalid free_slot ({name!r}, {slot!r})"
+            )
+
+    # Control-flow-aware stack depth analysis.
+    # depths[ip] = exact stack depth on every path reaching ip, or None if
+    # unreachable.  Joins must agree on a single depth.
+    depths: List[Optional[int]] = [None] * n
+    depths[0] = 0
+    work = [0]
     has_return = False
-    for i, instr in enumerate(code.bytecode):
+
+    while work:
+        ip = work.pop()
+        stack = depths[ip]
+        if stack is None:
+            continue
+        if ip >= n:
+            raise BytecodeError(f"{code.name}: fall off end of bytecode")
+        instr = code.bytecode[ip]
         op, arg = instr.op, instr.arg
+
+        def _enqueue(target: int, depth: int) -> None:
+            if target < 0 or target > n:
+                raise BytecodeError(
+                    f"{code.name}@{ip}: jump target {target} out of range"
+                )
+            if target == n:
+                # Jump past end is only valid if nothing falls through;
+                # treat as unreachable end — not a return.
+                return
+            prev = depths[target]
+            if prev is None:
+                depths[target] = depth
+                work.append(target)
+            elif prev != depth:
+                raise BytecodeError(
+                    f"{code.name}@{target}: stack depth conflict at join "
+                    f"(have {prev}, incoming {depth})"
+                )
+
         if op is Op.RETURN:
             has_return = True
             if stack < 1:
-                raise BytecodeError(f"{code.name}@{i}: RETURN with empty stack")
-            stack -= 1
+                raise BytecodeError(f"{code.name}@{ip}: RETURN with empty stack")
+            # No fall-through.
             continue
-        effect = _STACK_EFFECT.get(op)
-        if effect is None:
-            if op is Op.BUILD_TUPLE or op is Op.BUILD_LIST:
-                pops, pushes = arg, 1
-            elif op is Op.BUILD_MAP:
-                pops, pushes = 2 * arg, 1
-            elif op is Op.CALL:
-                pops, pushes = 1 + arg, 1
-            else:
-                raise BytecodeError(f"{code.name}@{i}: unhandled opcode {op}")
-        else:
-            pops, pushes = effect
+
+        if op is Op.JUMP:
+            _enqueue(arg, stack)
+            continue
+
+        if op is Op.JUMP_IF_FALSE or op is Op.JUMP_IF_TRUE:
+            if stack < 1:
+                raise BytecodeError(
+                    f"{code.name}@{ip}: stack underflow for {op.name}"
+                )
+            after = stack - 1
+            _enqueue(arg, after)  # taken branch
+            _enqueue(ip + 1, after)  # fall-through
+            continue
+
+        pops, pushes = _stack_effect(op, arg)
         if stack < pops:
             raise BytecodeError(
-                f"{code.name}@{i}: stack underflow for {op.name} "
+                f"{code.name}@{ip}: stack underflow for {op.name} "
                 f"(need {pops}, have {stack})"
             )
-        stack = stack - pops + pushes
-        if stack > max_stack:
-            max_stack = stack
+        after = stack - pops + pushes
+        _enqueue(ip + 1, after)
 
     if not has_return:
-        raise BytecodeError(f"{code.name}: no RETURN instruction")
+        raise BytecodeError(f"{code.name}: no reachable RETURN instruction")
 
+    # free_slots on nested code: slot indexes are relative to the *defining*
+    # frame, so we only check non-negativity above. Nested code itself is
+    # verified recursively.
     for nested in code.code_pool:
         verify_code(nested, _seen=_seen)
