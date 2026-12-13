@@ -43,7 +43,7 @@ from babel.ir import (
 )
 from babel.interpreter import EvalError, Interpreter
 from babel.compiler import Compiler, CompileError
-from babel.vm import VM, VMError
+from babel.vm import VM, VMError, Frame
 from babel.bytecode import (
     BytecodeError,
     CodeObject,
@@ -73,7 +73,6 @@ def _interp_eval(expr, env=None):
 
 
 def _vm_eval(expr, env=None):
-    """Compile a single expression as a nullary function and run on the VM."""
     prog = Program(
         functions=[
             FunctionDef(name="__expr", params=[], body=expr, return_type=INT)
@@ -85,15 +84,12 @@ def _vm_eval(expr, env=None):
 
 
 def _both(expr):
-    """Return (interpreter_result, vm_result)."""
     i = _interp_eval(expr)
     v = _vm_eval(expr)
     return i, v
 
 
 class TestBooleanLowering(unittest.TestCase):
-    """And / Or must match interpreter on non-boolean truthy/falsy operands."""
-
     def test_and_bool_true_true(self):
         i, v = _both(And(_C(True), _C(True)))
         self.assertEqual(i, True)
@@ -115,11 +111,9 @@ class TestBooleanLowering(unittest.TestCase):
         self.assertEqual(i, False)
         self.assertEqual(v, False)
         self.assertIsInstance(v, bool)
-
         i, v = _both(And(_C("x"), _C(True)))
         self.assertEqual(i, True)
         self.assertEqual(v, True)
-
         i, v = _both(And(_C([1]), _C(False)))
         self.assertEqual(i, False)
         self.assertEqual(v, False)
@@ -128,11 +122,9 @@ class TestBooleanLowering(unittest.TestCase):
         i, v = _both(And(_C(0), _C(True)))
         self.assertEqual(i, False)
         self.assertEqual(v, False)
-
         i, v = _both(And(_C(""), _C(True)))
         self.assertEqual(i, False)
         self.assertEqual(v, False)
-
         i, v = _both(And(_C(None), _C(True)))
         self.assertEqual(i, False)
         self.assertEqual(v, False)
@@ -152,7 +144,6 @@ class TestBooleanLowering(unittest.TestCase):
         self.assertEqual(i, True)
         self.assertEqual(v, True)
         self.assertIsInstance(v, bool)
-
         i, v = _both(Or(_C("x"), _C(0)))
         self.assertEqual(i, True)
         self.assertEqual(v, True)
@@ -162,11 +153,9 @@ class TestBooleanLowering(unittest.TestCase):
         self.assertEqual(i, True)
         self.assertEqual(v, True)
         self.assertIsInstance(v, bool)
-
         i, v = _both(Or(_C(""), _C(False)))
         self.assertEqual(i, False)
         self.assertEqual(v, False)
-
         i, v = _both(Or(_C(None), _C(True)))
         self.assertEqual(i, True)
         self.assertEqual(v, True)
@@ -191,12 +180,7 @@ class TestLexicalScoping(unittest.TestCase):
         expr = Let(
             "x",
             _C(10),
-            TupleExpr(
-                [
-                    Let("x", _C(1), Var("x")),
-                    Var("x"),
-                ]
-            ),
+            TupleExpr([Let("x", _C(1), Var("x")), Var("x")]),
         )
         i, v = _both(expr)
         self.assertEqual(i, (1, 10))
@@ -206,10 +190,7 @@ class TestLexicalScoping(unittest.TestCase):
         expr = Let(
             "x",
             _C(10),
-            Call(
-                Lambda(["y"], Add(Var("x"), Var("y"))),
-                [_C(5)],
-            ),
+            Call(Lambda(["y"], Add(Var("x"), Var("y"))), [_C(5)]),
         )
         i, v = _both(expr)
         self.assertEqual(i, 15)
@@ -222,11 +203,7 @@ class TestLexicalScoping(unittest.TestCase):
             Let(
                 "f",
                 Lambda(["_"], Var("x")),
-                Let(
-                    "x",
-                    _C(99),
-                    Call(Var("f"), [_C(0)]),
-                ),
+                Let("x", _C(99), Call(Var("f"), [_C(0)])),
             ),
         )
         i, v = _both(expr)
@@ -247,10 +224,7 @@ class TestLexicalScoping(unittest.TestCase):
                         "g",
                         Lambda(["_"], Var("x")),
                         TupleExpr(
-                            [
-                                Call(Var("f"), [_C(0)]),
-                                Call(Var("g"), [_C(0)]),
-                            ]
+                            [Call(Var("f"), [_C(0)]), Call(Var("g"), [_C(0)])]
                         ),
                     ),
                 ),
@@ -320,20 +294,11 @@ class TestIROperationsDifferential(unittest.TestCase):
     def test_map_lookup(self):
         from babel.ir import Lookup
 
-        expr = Lookup(
-            MapLit([(_C("k"), _C(42))]),
-            _C("k"),
-            _C(0),
-        )
+        expr = Lookup(MapLit([(_C("k"), _C(42))]), _C("k"), _C(0))
         i, v = _both(expr)
         self.assertEqual(i, 42)
         self.assertEqual(v, 42)
-
-        expr2 = Lookup(
-            MapLit([(_C("k"), _C(42))]),
-            _C("missing"),
-            _C(-1),
-        )
+        expr2 = Lookup(MapLit([(_C("k"), _C(42))]), _C("missing"), _C(-1))
         i, v = _both(expr2)
         self.assertEqual(i, -1)
         self.assertEqual(v, -1)
@@ -362,7 +327,6 @@ class TestIROperationsDifferential(unittest.TestCase):
             _interp_eval(expr)
         with self.assertRaises(VMError):
             _vm_eval(expr)
-
         expr = CharAt(_C("ab"), _C(5))
         with self.assertRaises(EvalError):
             _interp_eval(expr)
@@ -379,27 +343,16 @@ class TestIROperationsDifferential(unittest.TestCase):
     def test_scan_longest_match_deterministic(self):
         expr = ScanLongestMatch(
             _C("ac"),
-            MapLit(
-                [
-                    (_C("ab"), _C("X")),
-                    (_C("ac"), _C("Y")),
-                ]
-            ),
+            MapLit([(_C("ab"), _C("X")), (_C("ac"), _C("Y"))]),
         )
         i, v = _both(expr)
         self.assertEqual(i, "Y")
         self.assertEqual(v, "Y")
-        self.assertEqual(i, v)
 
     def test_scan_prefers_longer(self):
         expr = ScanLongestMatch(
             _C("CH"),
-            MapLit(
-                [
-                    (_C("C"), _C("c")),
-                    (_C("CH"), _C("χ")),
-                ]
-            ),
+            MapLit([(_C("C"), _C("c")), (_C("CH"), _C("χ"))]),
         )
         i, v = _both(expr)
         self.assertEqual(i, "χ")
@@ -422,10 +375,7 @@ class TestBytecodeValidation(unittest.TestCase):
         prog = Program(
             functions=[
                 FunctionDef(
-                    name="id",
-                    params=[("x", INT)],
-                    body=Var("x"),
-                    return_type=INT,
+                    name="id", params=[("x", INT)], body=Var("x"), return_type=INT
                 )
             ],
             entry="id",
@@ -478,10 +428,7 @@ class TestBytecodeValidation(unittest.TestCase):
 
     def test_bad_code_pool_index(self):
         code = CodeObject(name="bad", param_count=0, nlocals=0)
-        code.bytecode = [
-            Instruction(Op.MAKE_CLOSURE, 5),
-            Instruction(Op.RETURN),
-        ]
+        code.bytecode = [Instruction(Op.MAKE_CLOSURE, 5), Instruction(Op.RETURN)]
         with self.assertRaises(BytecodeError):
             verify_code(code)
 
@@ -549,10 +496,7 @@ class TestBytecodeValidation(unittest.TestCase):
     def test_valid_closure_capture(self):
         nested = CodeObject(name="<lambda>", param_count=0, nlocals=0)
         nested.constants = ["x"]
-        nested.bytecode = [
-            Instruction(Op.LOAD_GLOBAL, 0),
-            Instruction(Op.RETURN),
-        ]
+        nested.bytecode = [Instruction(Op.LOAD_GLOBAL, 0), Instruction(Op.RETURN)]
         nested.free_slots = [("x", 0)]
         code = CodeObject(name="ok", param_count=0, nlocals=1)
         code.local_names = ["x"]
@@ -569,75 +513,115 @@ class TestBytecodeValidation(unittest.TestCase):
     def test_negative_capture_slot_rejected(self):
         nested = CodeObject(name="<lambda>", param_count=0, nlocals=0)
         nested.constants = [0]
-        nested.bytecode = [
-            Instruction(Op.LOAD_CONST, 0),
-            Instruction(Op.RETURN),
-        ]
+        nested.bytecode = [Instruction(Op.LOAD_CONST, 0), Instruction(Op.RETURN)]
         nested.free_slots = [("x", -1)]
         code = CodeObject(name="bad", param_count=0, nlocals=1)
         code.code_pool = [nested]
         code.constants = [1]
-        code.bytecode = [
-            Instruction(Op.MAKE_CLOSURE, 0),
-            Instruction(Op.RETURN),
-        ]
+        code.bytecode = [Instruction(Op.MAKE_CLOSURE, 0), Instruction(Op.RETURN)]
         with self.assertRaises(BytecodeError):
             verify_code(code)
 
     def test_outofrange_capture_slot_rejected(self):
         nested = CodeObject(name="<lambda>", param_count=0, nlocals=0)
         nested.constants = [0]
-        nested.bytecode = [
-            Instruction(Op.LOAD_CONST, 0),
-            Instruction(Op.RETURN),
-        ]
+        nested.bytecode = [Instruction(Op.LOAD_CONST, 0), Instruction(Op.RETURN)]
         nested.free_slots = [("x", 5)]
         code = CodeObject(name="bad", param_count=0, nlocals=1)
         code.code_pool = [nested]
         code.constants = [1]
-        code.bytecode = [
-            Instruction(Op.MAKE_CLOSURE, 0),
-            Instruction(Op.RETURN),
-        ]
+        code.bytecode = [Instruction(Op.MAKE_CLOSURE, 0), Instruction(Op.RETURN)]
         with self.assertRaises(BytecodeError):
             verify_code(code)
 
     def test_malformed_free_slot_tuple_rejected(self):
         nested = CodeObject(name="<lambda>", param_count=0, nlocals=0)
         nested.constants = [0]
-        nested.bytecode = [
-            Instruction(Op.LOAD_CONST, 0),
-            Instruction(Op.RETURN),
-        ]
+        nested.bytecode = [Instruction(Op.LOAD_CONST, 0), Instruction(Op.RETURN)]
         nested.free_slots = ["not-a-tuple"]  # type: ignore
         code = CodeObject(name="bad", param_count=0, nlocals=1)
         code.code_pool = [nested]
         code.constants = [1]
-        code.bytecode = [
-            Instruction(Op.MAKE_CLOSURE, 0),
-            Instruction(Op.RETURN),
-        ]
+        code.bytecode = [Instruction(Op.MAKE_CLOSURE, 0), Instruction(Op.RETURN)]
         with self.assertRaises(BytecodeError):
             verify_code(code)
 
     def test_vm_rejects_bad_capture_with_vmerror(self):
         nested = CodeObject(name="<lambda>", param_count=0, nlocals=0)
         nested.constants = [0]
-        nested.bytecode = [
-            Instruction(Op.LOAD_CONST, 0),
-            Instruction(Op.RETURN),
-        ]
+        nested.bytecode = [Instruction(Op.LOAD_CONST, 0), Instruction(Op.RETURN)]
         nested.free_slots = [("x", 99)]
         code = CodeObject(name="bad", param_count=0, nlocals=1)
         code.code_pool = [nested]
         code.constants = [1]
-        code.bytecode = [
-            Instruction(Op.MAKE_CLOSURE, 0),
-            Instruction(Op.RETURN),
-        ]
+        code.bytecode = [Instruction(Op.MAKE_CLOSURE, 0), Instruction(Op.RETURN)]
         vm = VM({"bad": code})
         with self.assertRaises(VMError):
             vm.call("bad")
+
+
+class TestMakeClosureRuntimeSafety(unittest.TestCase):
+    """Defensive MAKE_CLOSURE checks (bypass verify via _run)."""
+
+    def _run_make_closure(self, nested_free_slots, nlocals=1, local_values=None):
+        nested = CodeObject(name="<lambda>", param_count=0, nlocals=0)
+        nested.constants = [0]
+        nested.bytecode = [Instruction(Op.LOAD_CONST, 0), Instruction(Op.RETURN)]
+        nested.free_slots = nested_free_slots
+        code = CodeObject(name="outer", param_count=0, nlocals=nlocals)
+        code.local_names = [f"v{i}" for i in range(nlocals)]
+        code.constants = [1]
+        code.code_pool = [nested]
+        code.bytecode = [Instruction(Op.MAKE_CLOSURE, 0), Instruction(Op.RETURN)]
+        locals_ = list(local_values) if local_values is not None else [10] * nlocals
+        while len(locals_) < nlocals:
+            locals_.append(None)
+        return VM()._run(Frame(code, locals_))
+
+    def test_valid_capture_via_run(self):
+        clo = self._run_make_closure([("x", 0)], nlocals=1, local_values=[42])
+        self.assertEqual(clo.free.get("x"), 42)
+
+    def test_negative_slot_raises_vmerror(self):
+        with self.assertRaises(VMError) as ctx:
+            self._run_make_closure([("x", -1)], nlocals=1)
+        self.assertIn("x", str(ctx.exception))
+        self.assertIn("-1", str(ctx.exception))
+
+    def test_outofrange_slot_raises_vmerror(self):
+        with self.assertRaises(VMError) as ctx:
+            self._run_make_closure([("x", 5)], nlocals=1)
+        self.assertIn("x", str(ctx.exception))
+        self.assertIn("5", str(ctx.exception))
+
+    def test_boolean_slot_raises_vmerror(self):
+        with self.assertRaises(VMError) as ctx:
+            self._run_make_closure([("x", True)], nlocals=2)
+        msg = str(ctx.exception).lower()
+        self.assertTrue("x" in msg or "bool" in msg or "int" in msg)
+
+    def test_non_integer_slot_raises_vmerror(self):
+        with self.assertRaises(VMError):
+            self._run_make_closure([("x", "0")], nlocals=1)
+
+    def test_nested_inherited_free_via_compiler(self):
+        expr = Let(
+            "x",
+            _C(3),
+            Call(
+                Call(
+                    Lambda(
+                        ["a"],
+                        Lambda(["b"], Add(Add(Var("x"), Var("a")), Var("b"))),
+                    ),
+                    [_C(4)],
+                ),
+                [_C(5)],
+            ),
+        )
+        i, v = _both(expr)
+        self.assertEqual(i, 12)
+        self.assertEqual(v, 12)
 
 
 if __name__ == "__main__":
