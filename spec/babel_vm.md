@@ -34,9 +34,10 @@ conversion failures, and bytecode validation).
    a later sprint may replace it with a native `CHARS` opcode.
 6. **Bytecode verification.** A static pass (`verify_code`) runs before
    execution: opcode validity, const/local/code-pool indexes, jump
-   targets, stack underflow, and presence of `RETURN`.  Malformed
-   bytecode raises structured `VMError` rather than leaking Python
-   exceptions.
+   targets, free-slot indexes, stack underflow on every reachable path,
+   consistent stack depth at control-flow joins, and a reachable
+   `RETURN`.  Malformed bytecode raises structured `VMError` rather
+   than leaking Python exceptions.
 
 ---
 
@@ -116,7 +117,7 @@ CodeObject(
 - Lexical scoping and closure capture (including nested shadowing and
   multiple closures over different environments).
 - Differential tests beyond the Angelic Cipher workload.
-- Static bytecode verification with structured errors.
+- Static bytecode verification with structured errors (CFG-aware).
 - Deterministic `SCAN_LONGEST_MATCH` (longest-first, lexicographic ties).
 
 **Still out of scope / remaining work:**
