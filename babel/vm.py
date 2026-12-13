@@ -245,9 +245,31 @@ class VM:
                 nested = code.code_pool[arg]
                 free: Dict[str, Any] = {}
                 # Primary: slots recorded by the compiler from the defining env.
-                for name, slot in nested.free_slots:
-                    if slot < len(frame.locals):
-                        free[name] = frame.locals[slot]
+                # Every requested capture must succeed; never silently skip.
+                for entry in nested.free_slots:
+                    if not isinstance(entry, tuple) or len(entry) != 2:
+                        raise VMError(
+                            f"{nested.name}: free_slots entry must be "
+                            f"(name, slot), got {entry!r}"
+                        )
+                    name, slot = entry
+                    if not isinstance(name, str):
+                        raise VMError(
+                            f"{nested.name}: free_slots name must be str, "
+                            f"got {name!r}"
+                        )
+                    if not isinstance(slot, int) or isinstance(slot, bool):
+                        raise VMError(
+                            f"{nested.name}: free_slots slot for {name!r} "
+                            f"must be int, got {slot!r}"
+                        )
+                    if slot < 0 or slot >= len(frame.locals):
+                        raise VMError(
+                            f"{nested.name}: free_slots slot {slot} for "
+                            f"{name!r} out of range "
+                            f"(frame locals={len(frame.locals)})"
+                        )
+                    free[name] = frame.locals[slot]
                 # Also inherit any free vars from the current frame (for
                 # nested lambdas created inside another closure).
                 for name in self._free_names(nested):
