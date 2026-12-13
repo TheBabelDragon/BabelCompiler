@@ -92,14 +92,18 @@ class Compiler:
             return
 
         if isinstance(expr, Let):
+            # Always allocate a fresh local slot so outer bindings remain
+            # intact for sibling expressions and for closures that capture
+            # the outer environment.  Body sees a copied env with the
+            # shadow binding.
             self._compile_expr(expr.value, code, env)
-            if expr.name not in env:
-                slot = code.nlocals
-                env[expr.name] = slot
-                code.local_names.append(expr.name)
-                code.nlocals += 1
-            code.emit(Op.STORE_LOCAL, env[expr.name])
-            self._compile_expr(expr.body, code, env)
+            slot = code.nlocals
+            code.local_names.append(expr.name)
+            code.nlocals += 1
+            code.emit(Op.STORE_LOCAL, slot)
+            body_env = dict(env)
+            body_env[expr.name] = slot
+            self._compile_expr(expr.body, code, body_env)
             return
 
         if isinstance(expr, TupleExpr):
@@ -232,9 +236,14 @@ class Compiler:
             return
 
         if isinstance(expr, And):
+            # Match interpreter: if not left → False; else bool(right).
+            # JUMP_IF_FALSE pops left.  Coerce the taken right path to bool
+            # with NOT/NOT so non-boolean truthy/falsy operands agree.
             self._compile_expr(expr.left, code, env)
             jfalse = code.emit(Op.JUMP_IF_FALSE, 0)
             self._compile_expr(expr.right, code, env)
+            code.emit(Op.NOT)
+            code.emit(Op.NOT)
             jend = code.emit(Op.JUMP, 0)
             false_ip = len(code.bytecode)
             code.patch(jfalse, false_ip)
@@ -245,9 +254,12 @@ class Compiler:
             return
 
         if isinstance(expr, Or):
+            # Match interpreter: if left → True; else bool(right).
             self._compile_expr(expr.left, code, env)
             jtrue = code.emit(Op.JUMP_IF_TRUE, 0)
             self._compile_expr(expr.right, code, env)
+            code.emit(Op.NOT)
+            code.emit(Op.NOT)
             jend = code.emit(Op.JUMP, 0)
             true_ip = len(code.bytecode)
             code.patch(jtrue, true_ip)
@@ -280,6 +292,13 @@ class Compiler:
             nested.nlocals = len(expr.params)
             self._compile_expr(expr.body, nested, nested_env)
             nested.emit(Op.RETURN)
+            # Record free-variable slots from the *defining* environment so
+            # MAKE_CLOSURE can capture the correct binding even after later
+            # shadowing allocates additional slots with the same name.
+            free_names = self._collect_load_globals(nested)
+            for fname in sorted(free_names):
+                if fname in env:
+                    nested.free_slots.append((fname, env[fname]))
             pool_idx = len(code.code_pool)
             code.code_pool.append(nested)
             code.emit(Op.MAKE_CLOSURE, pool_idx)
@@ -293,3 +312,20 @@ class Compiler:
             return
 
         raise CompileError(f"cannot compile expression of type {type(expr).__name__}")
+
+    @staticmethod
+    def _collect_load_globals(code: CodeObject) -> set:
+        """Names referenced via LOAD_GLOBAL in *code* or nested code_pool entries."""
+        names: set = set()
+        stack = [code]
+        seen: set = set()
+        while stack:
+            c = stack.pop()
+            if id(c) in seen:
+                continue
+            seen.add(id(c))
+            for instr in c.bytecode:
+                if instr.op is Op.LOAD_GLOBAL:
+                    names.add(c.constants[instr.arg])
+            stack.extend(c.code_pool)
+        return names

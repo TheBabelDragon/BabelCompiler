@@ -12,7 +12,14 @@ from __future__ import annotations
 import hashlib
 from typing import Any, Callable, Dict, List, Optional
 
-from .bytecode import Closure, CodeObject, Instruction, Op
+from .bytecode import (
+    BytecodeError,
+    Closure,
+    CodeObject,
+    Instruction,
+    Op,
+    verify_code,
+)
 
 
 class VMError(Exception):
@@ -49,6 +56,10 @@ class VM:
         if name not in self.functions:
             raise VMError(f"unknown function {name!r}")
         code = self.functions[name]
+        try:
+            verify_code(code)
+        except BytecodeError as e:
+            raise VMError(f"invalid bytecode for {name!r}: {e}") from e
         if len(args) != code.param_count:
             raise VMError(
                 f"{name}: expected {code.param_count} args, got {len(args)}"
@@ -122,7 +133,10 @@ class VM:
             elif op is Op.GET:
                 index = frame.stack.pop()
                 container = frame.stack.pop()
-                frame.stack.append(container[index])
+                try:
+                    frame.stack.append(container[index])
+                except (IndexError, KeyError, TypeError) as e:
+                    raise VMError(f"GET failed: {e}") from e
 
             elif op is Op.LEN:
                 frame.stack.append(len(frame.stack.pop()))
@@ -172,7 +186,10 @@ class VM:
             elif op is Op.CHAR_AT:
                 i = frame.stack.pop()
                 s = frame.stack.pop()
-                frame.stack.append(s[i])
+                try:
+                    frame.stack.append(s[i])
+                except (IndexError, TypeError) as e:
+                    raise VMError(f"CHAR_AT failed: {e}") from e
 
             elif op is Op.STR_EQ:
                 b = frame.stack.pop()
@@ -191,7 +208,11 @@ class VM:
                 frame.stack.append(str(frame.stack.pop()))
 
             elif op is Op.STR_TO_INT:
-                frame.stack.append(int(frame.stack.pop()))
+                raw = frame.stack.pop()
+                try:
+                    frame.stack.append(int(raw))
+                except (ValueError, TypeError) as e:
+                    raise VMError(f"STR_TO_INT failed for {raw!r}: {e}") from e
 
             elif op is Op.JUMP:
                 frame.ip = arg
@@ -223,15 +244,37 @@ class VM:
             elif op is Op.MAKE_CLOSURE:
                 nested = code.code_pool[arg]
                 free: Dict[str, Any] = {}
-                for instr in nested.bytecode:
-                    if instr.op is Op.LOAD_GLOBAL:
-                        name = nested.constants[instr.arg]
-                        if name in frame.free:
-                            free[name] = frame.free[name]
-                        if name in frame.code.local_names:
-                            idx = frame.code.local_names.index(name)
-                            if idx < len(frame.locals):
-                                free[name] = frame.locals[idx]
+                # Primary: slots recorded by the compiler from the defining env.
+                # Every requested capture must succeed; never silently skip.
+                for entry in nested.free_slots:
+                    if not isinstance(entry, tuple) or len(entry) != 2:
+                        raise VMError(
+                            f"{nested.name}: free_slots entry must be "
+                            f"(name, slot), got {entry!r}"
+                        )
+                    name, slot = entry
+                    if not isinstance(name, str):
+                        raise VMError(
+                            f"{nested.name}: free_slots name must be str, "
+                            f"got {name!r}"
+                        )
+                    if not isinstance(slot, int) or isinstance(slot, bool):
+                        raise VMError(
+                            f"{nested.name}: free_slots slot for {name!r} "
+                            f"must be int, got {slot!r}"
+                        )
+                    if slot < 0 or slot >= len(frame.locals):
+                        raise VMError(
+                            f"{nested.name}: free_slots slot {slot} for "
+                            f"{name!r} out of range "
+                            f"(frame locals={len(frame.locals)})"
+                        )
+                    free[name] = frame.locals[slot]
+                # Also inherit any free vars from the current frame (for
+                # nested lambdas created inside another closure).
+                for name in self._free_names(nested):
+                    if name not in free and name in frame.free:
+                        free[name] = frame.free[name]
                 frame.stack.append(Closure(nested, free))
 
             elif op is Op.CALL:
@@ -254,6 +297,23 @@ class VM:
             else:
                 raise VMError(f"unknown opcode {op}")
 
+    @staticmethod
+    def _free_names(code: CodeObject) -> set:
+        """Names loaded via LOAD_GLOBAL in *code* or any nested code_pool entry."""
+        names: set = set()
+        stack = [code]
+        seen: set = set()
+        while stack:
+            c = stack.pop()
+            if id(c) in seen:
+                continue
+            seen.add(id(c))
+            for instr in c.bytecode:
+                if instr.op is Op.LOAD_GLOBAL:
+                    names.add(c.constants[instr.arg])
+            stack.extend(c.code_pool)
+        return names
+
     def _call_value(self, fn: Any, *args: Any) -> Any:
         if isinstance(fn, Closure):
             code = fn.code
@@ -271,7 +331,8 @@ class VM:
 
     @staticmethod
     def _scan_longest_match(text: str, table: Dict[str, str]) -> str:
-        keys = sorted(table.keys(), key=len, reverse=True)
+        # Match interpreter: longest first; equal lengths lexicographic.
+        keys = sorted(table.keys(), key=lambda k: (-len(k), k))
         out: List[str] = []
         i = 0
         n = len(text)
