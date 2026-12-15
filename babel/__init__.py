@@ -2,7 +2,7 @@
 """
 BabelForge package (Sprint 2 + Sprint 3).
 
-Tree IR, reference interpreter, bytecode compiler, and stack VM.
+Tree IR, reference interpreter, bytecode compiler, stack VM, and opt-in profiling.
 """
 
 from .ir import (
@@ -54,6 +54,7 @@ from .interpreter import Interpreter, EvalError
 from .bytecode import Op, Instruction, CodeObject, Closure, BytecodeError, verify_code
 from .compiler import Compiler, CompileError
 from .vm import VM, VMError
+from .profile import ProfileCollector, PROFILE_SCHEMA_VERSION
 
 __all__ = [
     "Type",
@@ -111,4 +112,6 @@ __all__ = [
     "CompileError",
     "VM",
     "VMError",
+    "ProfileCollector",
+    "PROFILE_SCHEMA_VERSION",
 ]
