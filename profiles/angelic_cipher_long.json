@@ -1,0 +1,130 @@
+{
+  "dynamic": {
+    "branch_not_taken": 544,
+    "branch_taken": 158,
+    "call_count": 1,
+    "collection_sizes": {
+      "1": 6686,
+      "2": 12670,
+      "22": 1711,
+      "3": 351,
+      "30": 2
+    },
+    "entry_calls": {
+      "checksum": 1,
+      "decode": 1,
+      "encode": 1,
+      "transliterate": 1
+    },
+    "fold_iterations": 0,
+    "make_closure_count": 2,
+    "map_lookup_count": 1711,
+    "map_seq_iterations": 702,
+    "map_sizes_observed": {
+      "22": 1711
+    },
+    "opcode_by_function": {
+      "<lambda>": {
+        "BUILD_LIST": 12670,
+        "BUILD_MAP": 1711,
+        "BUILD_TUPLE": 7037,
+        "GET": 1132,
+        "HAS_KEY": 351,
+        "JUMP": 544,
+        "JUMP_IF_FALSE": 702,
+        "LOAD_CONST": 90060,
+        "LOAD_LOCAL": 4282,
+        "LOOKUP": 1360,
+        "NOT": 351,
+        "RETURN": 702,
+        "STORE_LOCAL": 1439,
+        "STR_EQ": 351
+      },
+      "checksum": {
+        "LOAD_LOCAL": 1,
+        "RETURN": 1,
+        "SHA256": 1
+      },
+      "decode": {
+        "CONCAT": 1,
+        "LOAD_LOCAL": 1,
+        "MAKE_CLOSURE": 1,
+        "MAP_SEQ": 1,
+        "RETURN": 1
+      },
+      "encode": {
+        "CALL": 1,
+        "LOAD_GLOBAL": 1,
+        "LOAD_LOCAL": 2,
+        "MAKE_CLOSURE": 1,
+        "MAP_SEQ": 1,
+        "RETURN": 1,
+        "STORE_LOCAL": 1
+      },
+      "transliterate": {
+        "BUILD_MAP": 1,
+        "LOAD_CONST": 60,
+        "LOAD_LOCAL": 1,
+        "RETURN": 1,
+        "SCAN_LONGEST_MATCH": 1,
+        "UPPER": 1
+      }
+    },
+    "opcode_counts": {
+      "BUILD_LIST": 12670,
+      "BUILD_MAP": 1712,
+      "BUILD_TUPLE": 7037,
+      "CALL": 1,
+      "CONCAT": 1,
+      "GET": 1132,
+      "HAS_KEY": 351,
+      "JUMP": 544,
+      "JUMP_IF_FALSE": 702,
+      "LOAD_CONST": 90120,
+      "LOAD_GLOBAL": 1,
+      "LOAD_LOCAL": 4287,
+      "LOOKUP": 1360,
+      "MAKE_CLOSURE": 2,
+      "MAP_SEQ": 2,
+      "NOT": 351,
+      "RETURN": 706,
+      "SCAN_LONGEST_MATCH": 1,
+      "SHA256": 1,
+      "STORE_LOCAL": 1440,
+      "STR_EQ": 351,
+      "UPPER": 1
+    },
+    "seq_lengths": {
+      "351": 2,
+      "359": 1
+    },
+    "sha256_count": 1,
+    "sha256_input_sizes": {
+      "351": 1
+    },
+    "total_opcodes": 122773,
+    "type_distributions": {
+      "HAS_KEY:key": {
+        "str": 351
+      },
+      "LOOKUP:key": {
+        "str": 1360
+      },
+      "LOOKUP:result": {
+        "list": 544,
+        "str": 544,
+        "tuple": 272
+      }
+    }
+  },
+  "notes": "pipeline transliterate+encode+decode+checksum; input=long",
+  "schema_version": "1.0.0",
+  "vm_config": {
+    "input_size": "long",
+    "profiling": true
+  },
+  "workload": "angelic_cipher",
+  "workload_inputs": [
+    "long:The quick brown fox jumps over the lazy ..."
+  ]
+}
