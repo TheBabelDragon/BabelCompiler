@@ -56,32 +56,21 @@ class ProfileCollector:
     """
 
     enabled: bool = True
-    # Global opcode execution counts (Op.name → count)
     opcode_counts: Counter = field(default_factory=Counter)
-    # Per-function opcode counts: function_name → Counter[Op.name]
     opcode_by_function: Dict[str, Counter] = field(default_factory=dict)
-    # Operand / result type distributions: "op:role" → Counter[type_name]
     type_dist: Dict[str, Counter] = field(default_factory=dict)
-    # Sequence lengths observed by MAP_SEQ / FOLD / BUILD_*
     seq_lengths: Counter = field(default_factory=Counter)
-    # Collection sizes for BUILD_MAP / BUILD_LIST / BUILD_TUPLE
     collection_sizes: Counter = field(default_factory=Counter)
-    # Map lookup statistics
     map_lookup_count: int = 0
     map_sizes_observed: Counter = field(default_factory=Counter)
-    # SHA256
     sha256_count: int = 0
     sha256_input_sizes: Counter = field(default_factory=Counter)
-    # MAP_SEQ / FOLD iterations
     map_seq_iterations: int = 0
     fold_iterations: int = 0
-    # CALL / MAKE_CLOSURE
     call_count: int = 0
     make_closure_count: int = 0
-    # Branch outcomes: JUMP_IF_FALSE / JUMP_IF_TRUE → taken / not_taken
     branch_taken: int = 0
     branch_not_taken: int = 0
-    # Top-level entry provenance (filled by report builder)
     entry_calls: Counter = field(default_factory=Counter)
 
     def reset(self) -> None:
@@ -149,21 +138,23 @@ class ProfileCollector:
                 size = -1
         self.sha256_input_sizes[size] += 1
 
-    def record_map_seq(self, seq: Any) -> None:
-        try:
-            n = len(seq)
-        except TypeError:
-            n = 0
-        self.seq_lengths[n] += 1
-        self.map_seq_iterations += n
+    def record_map_seq_iteration(self) -> None:
+        """Count one attempted MAP_SEQ callback invocation.
 
-    def record_fold(self, seq: Any) -> None:
-        try:
-            n = len(seq)
-        except TypeError:
-            n = 0
-        self.seq_lengths[n] += 1
-        self.fold_iterations += n
+        Call once per element *before* invoking the mapped function so a
+        raising callback is still counted.  Sequence-length observation is
+        recorded separately via ``record_seq_length``.
+        """
+        self.map_seq_iterations += 1
+
+    def record_fold_iteration(self) -> None:
+        """Count one attempted FOLD callback invocation.
+
+        Call once per element *before* invoking the fold function so a
+        raising callback is still counted.  Sequence-length observation is
+        recorded separately via ``record_seq_length``.
+        """
+        self.fold_iterations += 1
 
     def record_call(self) -> None:
         self.call_count += 1
@@ -265,7 +256,6 @@ def merge_reports(reports: List[Dict[str, Any]]) -> Dict[str, Any]:
     def _core_vm_config(cfg: Any) -> Dict[str, Any]:
         if not isinstance(cfg, dict):
             return {}
-        # Per-report labels (e.g. input_size) may differ; compare the rest.
         return {k: v for k, v in cfg.items() if k != "input_size"}
 
     first_schema = reports[0].get("schema_version")
