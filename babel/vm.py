@@ -202,13 +202,9 @@ class VM:
             elif op is Op.MAP_SEQ:
                 fn = frame.stack.pop()
                 seq = frame.stack.pop()
-                # Sequence-length observation is independent of iteration
-                # accounting and is best-effort (iterable may lack len()).
+                # Sequence-length observation never calls user __len__.
                 if prof is not None:
-                    try:
-                        prof.record_seq_length(len(seq))
-                    except TypeError:
-                        pass
+                    prof.record_seq_length_of(seq)
                 out = []
                 for x in seq:
                     # Count each *attempted* callback invocation before the
@@ -223,10 +219,7 @@ class VM:
                 acc = frame.stack.pop()
                 seq = frame.stack.pop()
                 if prof is not None:
-                    try:
-                        prof.record_seq_length(len(seq))
-                    except TypeError:
-                        pass
+                    prof.record_seq_length_of(seq)
                 for x in seq:
                     if prof is not None:
                         prof.record_fold_iteration()
@@ -302,14 +295,8 @@ class VM:
                 table = frame.stack.pop()
                 text = frame.stack.pop()
                 if prof is not None:
-                    try:
-                        prof.record_seq_length(len(text))
-                    except TypeError:
-                        pass
-                    try:
-                        prof.record_collection_size(len(table))
-                    except TypeError:
-                        pass
+                    prof.record_seq_length_of(text)
+                    prof.record_collection_size_of(table)
                 frame.stack.append(self._scan_longest_match(text, table))
 
             elif op is Op.SHA256:
