@@ -99,7 +99,7 @@
     },
     "sha256_count": 1,
     "sha256_input_sizes": {
-      "2": 1
+      "4": 1
     },
     "total_opcodes": 939,
     "type_distributions": {
