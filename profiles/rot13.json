@@ -1,0 +1,79 @@
+{
+  "dynamic": {
+    "branch_not_taken": 0,
+    "branch_taken": 0,
+    "call_count": 3,
+    "collection_sizes": {
+      "52": 388
+    },
+    "entry_calls": {
+      "rot13": 3
+    },
+    "fold_iterations": 0,
+    "make_closure_count": 3,
+    "map_lookup_count": 388,
+    "map_seq_iterations": 388,
+    "map_sizes_observed": {
+      "52": 388
+    },
+    "opcode_by_function": {
+      "<lambda>": {
+        "BUILD_MAP": 388,
+        "LOAD_CONST": 40352,
+        "LOAD_LOCAL": 776,
+        "LOOKUP": 388,
+        "RETURN": 388
+      },
+      "rot13": {
+        "CALL": 3,
+        "CONCAT": 3,
+        "LOAD_GLOBAL": 3,
+        "LOAD_LOCAL": 6,
+        "MAKE_CLOSURE": 3,
+        "MAP_SEQ": 3,
+        "RETURN": 3,
+        "STORE_LOCAL": 3
+      }
+    },
+    "opcode_counts": {
+      "BUILD_MAP": 388,
+      "CALL": 3,
+      "CONCAT": 3,
+      "LOAD_CONST": 40352,
+      "LOAD_GLOBAL": 3,
+      "LOAD_LOCAL": 782,
+      "LOOKUP": 388,
+      "MAKE_CLOSURE": 3,
+      "MAP_SEQ": 3,
+      "RETURN": 391,
+      "STORE_LOCAL": 3
+    },
+    "seq_lengths": {
+      "2": 1,
+      "27": 1,
+      "359": 1
+    },
+    "sha256_count": 0,
+    "sha256_input_sizes": {},
+    "total_opcodes": 42319,
+    "type_distributions": {
+      "LOOKUP:key": {
+        "str": 388
+      },
+      "LOOKUP:result": {
+        "str": 388
+      }
+    }
+  },
+  "notes": "rot13 on short+medium+long",
+  "schema_version": "1.0.0",
+  "vm_config": {
+    "profiling": true
+  },
+  "workload": "rot13",
+  "workload_inputs": [
+    "short:hi",
+    "medium:Hello, World! CH SH TH TS X",
+    "long:The quick brown fox jumps over the lazy ..."
+  ]
+}
