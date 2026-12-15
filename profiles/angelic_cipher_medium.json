@@ -6,7 +6,7 @@
     "collection_sizes": {
       "1": 400,
       "2": 752,
-      "22": 104,
+      "22": 51,
       "3": 24,
       "30": 2
     },
@@ -26,13 +26,14 @@
     "opcode_by_function": {
       "<lambda>": {
         "BUILD_LIST": 752,
-        "BUILD_MAP": 104,
+        "BUILD_MAP": 48,
         "BUILD_TUPLE": 424,
         "GET": 80,
         "HAS_KEY": 24,
         "JUMP": 32,
         "JUMP_IF_FALSE": 48,
-        "LOAD_CONST": 5472,
+        "LOAD_CONST": 3008,
+        "LOAD_GLOBAL": 56,
         "LOAD_LOCAL": 272,
         "LOOKUP": 80,
         "NOT": 24,
@@ -46,20 +47,25 @@
         "SHA256": 1
       },
       "decode": {
+        "BUILD_MAP": 1,
         "CONCAT": 1,
+        "LOAD_CONST": 44,
         "LOAD_LOCAL": 1,
         "MAKE_CLOSURE": 1,
         "MAP_SEQ": 1,
-        "RETURN": 1
+        "RETURN": 1,
+        "STORE_LOCAL": 1
       },
       "encode": {
+        "BUILD_MAP": 2,
         "CALL": 1,
+        "LOAD_CONST": 88,
         "LOAD_GLOBAL": 1,
         "LOAD_LOCAL": 2,
         "MAKE_CLOSURE": 1,
         "MAP_SEQ": 1,
         "RETURN": 1,
-        "STORE_LOCAL": 1
+        "STORE_LOCAL": 3
       },
       "transliterate": {
         "BUILD_MAP": 1,
@@ -72,16 +78,16 @@
     },
     "opcode_counts": {
       "BUILD_LIST": 752,
-      "BUILD_MAP": 105,
+      "BUILD_MAP": 52,
       "BUILD_TUPLE": 424,
       "CALL": 1,
       "CONCAT": 1,
       "GET": 80,
       "HAS_KEY": 24,
-      "JUMP": 32,
+      "JUMP": 4,
       "JUMP_IF_FALSE": 48,
-      "LOAD_CONST": 5532,
-      "LOAD_GLOBAL": 1,
+      "LOAD_CONST": 3200,
+      "LOAD_GLOBAL": 57,
       "LOAD_LOCAL": 277,
       "LOOKUP": 80,
       "MAKE_CLOSURE": 2,
@@ -90,7 +96,7 @@
       "RETURN": 52,
       "SCAN_LONGEST_MATCH": 1,
       "SHA256": 1,
-      "STORE_LOCAL": 89,
+      "STORE_LOCAL": 92,
       "STR_EQ": 24,
       "UPPER": 1
     },
@@ -102,7 +108,7 @@
     "sha256_input_sizes": {
       "40": 1
     },
-    "total_opcodes": 7553,
+    "total_opcodes": 5227,
     "type_distributions": {
       "HAS_KEY:key": {
         "str": 24
