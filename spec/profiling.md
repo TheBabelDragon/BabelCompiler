@@ -19,7 +19,7 @@ is identical to Sprint 3; golden and differential tests are unchanged.
 | Sequence lengths | Lengths seen by MAP_SEQ, FOLD, SCAN_LONGEST_MATCH |
 | Collection sizes | BUILD_LIST / BUILD_TUPLE / BUILD_MAP arities; map sizes at lookup |
 | Map lookups | LOOKUP + HAS_KEY counts and observed map sizes |
-| SHA256 | Invocation count and input string sizes |
+| SHA256 | Invocation count and input sizes in **UTF-8 bytes** (same encoding the VM hashes) |
 | MAP_SEQ / FOLD | Total element iterations |
 | CALL / MAKE_CLOSURE | Frequency |
 | Branches | JUMP_IF_FALSE / JUMP_IF_TRUE taken vs not-taken |
@@ -71,7 +71,7 @@ dynamic:
   map_lookup_count: int
   map_sizes_observed: { size: int }
   sha256_count: int
-  sha256_input_sizes: { size: int }
+  sha256_input_sizes: { size: int }   # size = UTF-8 byte length of input string
   map_seq_iterations: int
   fold_iterations: int
   call_count: int
