@@ -53,8 +53,19 @@ class CompileError(Exception):
 
 
 class Compiler:
+    def __init__(self, *, optimize: bool = True):
+        """Create a compiler.
+
+        *optimize* enables Sprint 5 IR passes (loop-invariant MapLit
+        hoisting).  Pass ``optimize=False`` for differential tests.
+        """
+        self.optimize = optimize
+
     def compile_program(self, program: Program) -> Dict[str, CodeObject]:
         """Compile every top-level function; return name → CodeObject."""
+        from .optimize import apply_opts
+
+        program = apply_opts(program, optimize=self.optimize)
         result: Dict[str, CodeObject] = {}
         for fdef in program.functions:
             result[fdef.name] = self.compile_function(fdef)
@@ -92,10 +103,6 @@ class Compiler:
             return
 
         if isinstance(expr, Let):
-            # Always allocate a fresh local slot so outer bindings remain
-            # intact for sibling expressions and for closures that capture
-            # the outer environment.  Body sees a copied env with the
-            # shadow binding.
             self._compile_expr(expr.value, code, env)
             slot = code.nlocals
             code.local_names.append(expr.name)
@@ -236,9 +243,6 @@ class Compiler:
             return
 
         if isinstance(expr, And):
-            # Match interpreter: if not left → False; else bool(right).
-            # JUMP_IF_FALSE pops left.  Coerce the taken right path to bool
-            # with NOT/NOT so non-boolean truthy/falsy operands agree.
             self._compile_expr(expr.left, code, env)
             jfalse = code.emit(Op.JUMP_IF_FALSE, 0)
             self._compile_expr(expr.right, code, env)
@@ -254,7 +258,6 @@ class Compiler:
             return
 
         if isinstance(expr, Or):
-            # Match interpreter: if left → True; else bool(right).
             self._compile_expr(expr.left, code, env)
             jtrue = code.emit(Op.JUMP_IF_TRUE, 0)
             self._compile_expr(expr.right, code, env)
@@ -292,9 +295,6 @@ class Compiler:
             nested.nlocals = len(expr.params)
             self._compile_expr(expr.body, nested, nested_env)
             nested.emit(Op.RETURN)
-            # Record free-variable slots from the *defining* environment so
-            # MAKE_CLOSURE can capture the correct binding even after later
-            # shadowing allocates additional slots with the same name.
             free_names = self._collect_load_globals(nested)
             for fname in sorted(free_names):
                 if fname in env:
