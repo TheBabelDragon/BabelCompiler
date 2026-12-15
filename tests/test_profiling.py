@@ -283,13 +283,11 @@ class TestProfilingCorrectness(unittest.TestCase):
         """SHA256 input size is UTF-8 byte length, not Python character count."""
         pc = ProfileCollector()
         vm = VM(self.codes, profile=pc)
-        # ASCII: chars == bytes
         vm.call("chk", "ab")
         self.assertEqual(pc.sha256_count, 1)
         self.assertEqual(pc.sha256_input_sizes[2], 1)
 
         pc.reset()
-        # Hebrew letter is one character, two UTF-8 bytes
         s = "ש"
         self.assertEqual(len(s), 1)
         self.assertEqual(len(s.encode("utf-8")), 2)
@@ -449,6 +447,43 @@ class TestProfilingCorrectness(unittest.TestCase):
             vm_on.call("do_map", [1], boom)
         with self.assertRaises(ValueError):
             vm_off.call("do_map", [1], boom)
+
+    def test_profiling_does_not_call_user_len(self):
+        """Profiling must not invoke user __len__ solely for statistics."""
+
+        class ExplosiveList(list):
+            def __len__(self):
+                raise RuntimeError("user __len__ must not run for profiling")
+
+        seq = ExplosiveList([1, 2, 3])
+        pc = ProfileCollector()
+        vm = VM(self.codes, profile=pc)
+        self.assertEqual(vm.call("do_map", seq, lambda x: x + 1), [2, 3, 4])
+        self.assertEqual(pc.map_seq_iterations, 3)
+        self.assertEqual(sum(pc.seq_lengths.values()), 0)
+
+        class ExplosiveMap(dict):
+            def __len__(self):
+                raise RuntimeError("user __len__ must not run for profiling")
+
+        mapping = ExplosiveMap(a="A", b="B")
+        pc.reset()
+        self.assertEqual(vm.call("do_lookup", mapping, "a"), "A")
+        self.assertEqual(pc.map_lookup_count, 1)
+        self.assertEqual(sum(pc.map_sizes_observed.values()), 0)
+
+    def test_profiling_safe_len_on_builtins(self):
+        """Exact built-in list/dict sizes are still observed."""
+        pc = ProfileCollector()
+        vm = VM(self.codes, profile=pc)
+        self.assertEqual(vm.call("do_map", [10, 20], lambda x: x), [10, 20])
+        self.assertEqual(pc.map_seq_iterations, 2)
+        self.assertEqual(pc.seq_lengths[2], 1)
+
+        pc.reset()
+        self.assertEqual(vm.call("do_lookup", {"a": "A"}, "a"), "A")
+        self.assertEqual(pc.map_lookup_count, 1)
+        self.assertEqual(pc.map_sizes_observed[1], 1)
 
 
 class TestDeterministicReports(unittest.TestCase):
