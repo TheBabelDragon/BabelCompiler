@@ -131,11 +131,22 @@ class ProfileCollector:
         self.map_sizes_observed[size] += 1
 
     def record_sha256(self, s: Any) -> None:
+        """Record one SHA256 invocation.
+
+        Input size is measured in **UTF-8 bytes** of the string operand
+        (the same encoding the VM uses when hashing), not Python
+        character count.  Non-string operands are recorded as size -1.
+        """
         self.sha256_count += 1
-        try:
+        if isinstance(s, str):
+            size = len(s.encode("utf-8"))
+        elif isinstance(s, (bytes, bytearray)):
             size = len(s)
-        except TypeError:
-            size = -1
+        else:
+            try:
+                size = len(s)
+            except TypeError:
+                size = -1
         self.sha256_input_sizes[size] += 1
 
     def record_map_seq(self, seq: Any) -> None:
@@ -241,8 +252,42 @@ class ProfileCollector:
 
 
 def merge_reports(reports: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Aggregate compatible profiling reports.
+
+    Rejects reports with a schema_version other than
+    ``PROFILE_SCHEMA_VERSION`` or with a ``vm_config`` that differs from
+    the first report (aside from benign per-report keys such as
+    ``input_size``).  Silent mixing of incompatible runs is not allowed.
+    """
     if not reports:
         raise ValueError("no reports to merge")
+
+    def _core_vm_config(cfg: Any) -> Dict[str, Any]:
+        if not isinstance(cfg, dict):
+            return {}
+        # Per-report labels (e.g. input_size) may differ; compare the rest.
+        return {k: v for k, v in cfg.items() if k != "input_size"}
+
+    first_schema = reports[0].get("schema_version")
+    if first_schema != PROFILE_SCHEMA_VERSION:
+        raise ValueError(
+            f"incompatible schema_version {first_schema!r}; "
+            f"expected {PROFILE_SCHEMA_VERSION!r}"
+        )
+    first_vm = _core_vm_config(reports[0].get("vm_config"))
+    for i, r in enumerate(reports):
+        sv = r.get("schema_version")
+        if sv != PROFILE_SCHEMA_VERSION:
+            raise ValueError(
+                f"report[{i}] schema_version {sv!r} incompatible with "
+                f"{PROFILE_SCHEMA_VERSION!r}"
+            )
+        vm = _core_vm_config(r.get("vm_config"))
+        if vm != first_vm:
+            raise ValueError(
+                f"report[{i}] vm_config {vm!r} incompatible with {first_vm!r}"
+            )
+
     base = {
         "schema_version": PROFILE_SCHEMA_VERSION,
         "workload": reports[0].get("workload", ""),
@@ -297,10 +342,18 @@ def merge_reports(reports: List[Dict[str, Any]]) -> Dict[str, Any]:
         base["dynamic"]["entry_calls"].update(d.get("entry_calls") or {})
         base["dynamic"]["total_opcodes"] += int(d.get("total_opcodes") or 0)
 
-    def _sc(c: Counter) -> Dict[str, int]:
+    def _sorted_counter(c: Counter) -> Dict[str, int]:
         return {str(k): int(v) for k, v in sorted(c.items(), key=lambda x: str(x[0]))}
 
     dyn = base["dynamic"]
+    by_fn = {
+        fn: _sorted_counter(counts)
+        for fn, counts in sorted(dyn["opcode_by_function"].items())
+    }
+    type_dist = {
+        key: _sorted_counter(counts)
+        for key, counts in sorted(dyn["type_distributions"].items())
+    }
     return {
         "schema_version": base["schema_version"],
         "workload": base["workload"],
@@ -308,26 +361,22 @@ def merge_reports(reports: List[Dict[str, Any]]) -> Dict[str, Any]:
         "vm_config": base["vm_config"],
         "notes": base["notes"],
         "dynamic": {
-            "opcode_counts": _sc(dyn["opcode_counts"]),
-            "opcode_by_function": {
-                fn: _sc(c) for fn, c in sorted(dyn["opcode_by_function"].items())
-            },
-            "type_distributions": {
-                k: _sc(c) for k, c in sorted(dyn["type_distributions"].items())
-            },
-            "seq_lengths": _sc(dyn["seq_lengths"]),
-            "collection_sizes": _sc(dyn["collection_sizes"]),
+            "opcode_counts": _sorted_counter(dyn["opcode_counts"]),
+            "opcode_by_function": by_fn,
+            "type_distributions": type_dist,
+            "seq_lengths": _sorted_counter(dyn["seq_lengths"]),
+            "collection_sizes": _sorted_counter(dyn["collection_sizes"]),
             "map_lookup_count": dyn["map_lookup_count"],
-            "map_sizes_observed": _sc(dyn["map_sizes_observed"]),
+            "map_sizes_observed": _sorted_counter(dyn["map_sizes_observed"]),
             "sha256_count": dyn["sha256_count"],
-            "sha256_input_sizes": _sc(dyn["sha256_input_sizes"]),
+            "sha256_input_sizes": _sorted_counter(dyn["sha256_input_sizes"]),
             "map_seq_iterations": dyn["map_seq_iterations"],
             "fold_iterations": dyn["fold_iterations"],
             "call_count": dyn["call_count"],
             "make_closure_count": dyn["make_closure_count"],
             "branch_taken": dyn["branch_taken"],
             "branch_not_taken": dyn["branch_not_taken"],
-            "entry_calls": _sc(dyn["entry_calls"]),
+            "entry_calls": _sorted_counter(dyn["entry_calls"]),
             "total_opcodes": dyn["total_opcodes"],
         },
     }
