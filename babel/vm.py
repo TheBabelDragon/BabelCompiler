@@ -1,16 +1,19 @@
 # -*- coding: utf-8 -*-
 """
-BabelForge stack VM (Sprint 3).
+BabelForge stack VM (Sprint 3 + Sprint 4 profiling).
 
 Interprets ``CodeObject`` bytecode produced by ``babel.compiler``.
 Must match the tree-IR interpreter (and therefore the reference oracle)
 on all golden vectors.
+
+Profiling is opt-in via ``profile=True`` or a ``ProfileCollector`` instance.
+When disabled, execution paths are identical to the uninstrumented VM.
 """
 
 from __future__ import annotations
 
 import hashlib
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Union
 
 from .bytecode import (
     BytecodeError,
@@ -20,6 +23,7 @@ from .bytecode import (
     Op,
     verify_code,
 )
+from .profile import ProfileCollector
 
 
 class VMError(Exception):
@@ -43,11 +47,22 @@ class Frame:
 
 
 class VM:
-    def __init__(self, functions: Optional[Dict[str, CodeObject]] = None):
+    def __init__(
+        self,
+        functions: Optional[Dict[str, CodeObject]] = None,
+        *,
+        profile: Union[bool, ProfileCollector, None] = None,
+    ):
         self.functions: Dict[str, CodeObject] = functions or {}
         self._builtins: Dict[str, Any] = {
             "__chars": lambda s: list(s),
         }
+        if profile is True:
+            self.profile: Optional[ProfileCollector] = ProfileCollector(enabled=True)
+        elif isinstance(profile, ProfileCollector):
+            self.profile = profile
+        else:
+            self.profile = None
 
     def register(self, name: str, code: CodeObject) -> None:
         self.functions[name] = code
@@ -68,16 +83,23 @@ class VM:
         for i, a in enumerate(args):
             locals_[i] = a
         frame = Frame(code, locals_)
+        if self.profile is not None and self.profile.enabled:
+            self.profile.record_entry(name)
         return self._run(frame)
 
     def _run(self, frame: Frame) -> Any:
         code = frame.code
+        prof = self.profile if (self.profile is not None and self.profile.enabled) else None
+        fname = code.name
         while True:
             if frame.ip >= len(code.bytecode):
                 raise VMError(f"ip out of range in {code.name}")
             instr = code.bytecode[frame.ip]
             frame.ip += 1
             op, arg = instr.op, instr.arg
+
+            if prof is not None:
+                prof.record_op(op, fname)
 
             if op is Op.LOAD_CONST:
                 frame.stack.append(code.constants[arg])
@@ -109,6 +131,8 @@ class VM:
                     items = frame.stack[-arg:]
                     del frame.stack[-arg:]
                     frame.stack.append(tuple(items))
+                if prof is not None:
+                    prof.record_collection_size(arg)
 
             elif op is Op.BUILD_LIST:
                 if arg == 0:
@@ -117,6 +141,8 @@ class VM:
                     items = frame.stack[-arg:]
                     del frame.stack[-arg:]
                     frame.stack.append(list(items))
+                if prof is not None:
+                    prof.record_collection_size(arg)
 
             elif op is Op.BUILD_MAP:
                 n = arg
@@ -129,6 +155,8 @@ class VM:
                     for i in range(n):
                         m[items[2 * i]] = items[2 * i + 1]
                     frame.stack.append(m)
+                if prof is not None:
+                    prof.record_collection_size(n)
 
             elif op is Op.GET:
                 index = frame.stack.pop()
@@ -154,22 +182,33 @@ class VM:
                 default = frame.stack.pop()
                 key = frame.stack.pop()
                 mapping = frame.stack.pop()
+                if prof is not None:
+                    prof.record_map_lookup(mapping)
+                    prof.record_type("LOOKUP:key", key)
+                    prof.record_type("LOOKUP:result", mapping.get(key, default))
                 frame.stack.append(mapping.get(key, default))
 
             elif op is Op.HAS_KEY:
                 key = frame.stack.pop()
                 mapping = frame.stack.pop()
+                if prof is not None:
+                    prof.record_map_lookup(mapping)
+                    prof.record_type("HAS_KEY:key", key)
                 frame.stack.append(key in mapping)
 
             elif op is Op.MAP_SEQ:
                 fn = frame.stack.pop()
                 seq = frame.stack.pop()
+                if prof is not None:
+                    prof.record_map_seq(seq)
                 frame.stack.append([self._call_value(fn, x) for x in seq])
 
             elif op is Op.FOLD:
                 fn = frame.stack.pop()
                 acc = frame.stack.pop()
                 seq = frame.stack.pop()
+                if prof is not None:
+                    prof.record_fold(seq)
                 for x in seq:
                     acc = self._call_value(fn, acc, x)
                 frame.stack.append(acc)
@@ -202,6 +241,9 @@ class VM:
             elif op is Op.ADD:
                 b = frame.stack.pop()
                 a = frame.stack.pop()
+                if prof is not None:
+                    prof.record_type("ADD:a", a)
+                    prof.record_type("ADD:b", b)
                 frame.stack.append(a + b)
 
             elif op is Op.INT_TO_STR:
@@ -219,12 +261,18 @@ class VM:
 
             elif op is Op.JUMP_IF_FALSE:
                 cond = frame.stack.pop()
-                if not cond:
+                taken = not cond
+                if prof is not None:
+                    prof.record_branch(taken)
+                if taken:
                     frame.ip = arg
 
             elif op is Op.JUMP_IF_TRUE:
                 cond = frame.stack.pop()
-                if cond:
+                taken = bool(cond)
+                if prof is not None:
+                    prof.record_branch(taken)
+                if taken:
                     frame.ip = arg
 
             elif op is Op.NOT:
@@ -233,10 +281,21 @@ class VM:
             elif op is Op.SCAN_LONGEST_MATCH:
                 table = frame.stack.pop()
                 text = frame.stack.pop()
+                if prof is not None:
+                    try:
+                        prof.record_seq_length(len(text))
+                    except TypeError:
+                        pass
+                    try:
+                        prof.record_collection_size(len(table))
+                    except TypeError:
+                        pass
                 frame.stack.append(self._scan_longest_match(text, table))
 
             elif op is Op.SHA256:
                 s = frame.stack.pop()
+                if prof is not None:
+                    prof.record_sha256(s)
                 frame.stack.append(
                     hashlib.sha256(s.encode("utf-8")).hexdigest()
                 )
@@ -244,8 +303,6 @@ class VM:
             elif op is Op.MAKE_CLOSURE:
                 nested = code.code_pool[arg]
                 free: Dict[str, Any] = {}
-                # Primary: slots recorded by the compiler from the defining env.
-                # Every requested capture must succeed; never silently skip.
                 for entry in nested.free_slots:
                     if not isinstance(entry, tuple) or len(entry) != 2:
                         raise VMError(
@@ -270,11 +327,11 @@ class VM:
                             f"(frame locals={len(frame.locals)})"
                         )
                     free[name] = frame.locals[slot]
-                # Also inherit any free vars from the current frame (for
-                # nested lambdas created inside another closure).
                 for name in self._free_names(nested):
                     if name not in free and name in frame.free:
                         free[name] = frame.free[name]
+                if prof is not None:
+                    prof.record_make_closure()
                 frame.stack.append(Closure(nested, free))
 
             elif op is Op.CALL:
@@ -286,6 +343,8 @@ class VM:
                     args = frame.stack[-n:]
                     del frame.stack[-n:]
                     fn = frame.stack.pop()
+                if prof is not None:
+                    prof.record_call()
                 result = self._call_value(fn, *args)
                 frame.stack.append(result)
 
@@ -331,7 +390,6 @@ class VM:
 
     @staticmethod
     def _scan_longest_match(text: str, table: Dict[str, str]) -> str:
-        # Match interpreter: longest first; equal lengths lexicographic.
         keys = sorted(table.keys(), key=lambda k: (-len(k), k))
         out: List[str] = []
         i = 0
