@@ -144,11 +144,46 @@ def decode_constant(data: bytes, offset: int = 0) -> Tuple[Any, int]:
     raise ISAError(f"unknown constant tag {tag}")
 
 
+def _encode_free_slots(slots: List[Tuple[str, int]]) -> bytes:
+    """Serialize free_slots as count + repeated (name_len, name_utf8, slot)."""
+    parts = [struct.pack("<I", len(slots))]
+    for name, slot in slots:
+        nb = name.encode("utf-8")
+        parts.append(struct.pack("<I", len(nb)))
+        parts.append(nb)
+        parts.append(struct.pack("<i", slot))
+    return b"".join(parts)
+
+
+def _decode_free_slots(
+    data: bytes, offset: int
+) -> Tuple[List[Tuple[str, int]], int]:
+    if offset + 4 > len(data):
+        raise ISAError("truncated free_slots count")
+    (n,) = struct.unpack_from("<I", data, offset)
+    offset += 4
+    slots: List[Tuple[str, int]] = []
+    for _ in range(n):
+        if offset + 4 > len(data):
+            raise ISAError("truncated free_slots name length")
+        (name_len,) = struct.unpack_from("<I", data, offset)
+        offset += 4
+        name = data[offset : offset + name_len].decode("utf-8")
+        offset += name_len
+        if offset + 4 > len(data):
+            raise ISAError("truncated free_slots slot")
+        (slot,) = struct.unpack_from("<i", data, offset)
+        offset += 4
+        slots.append((name, slot))
+    return slots, offset
+
+
 def encode_code(code: CodeObject) -> bytes:
     name_bytes = code.name.encode("utf-8")
     const_blob = b"".join(encode_constant(c) for c in code.constants)
     nested_blob = b"".join(encode_code(n) for n in code.code_pool)
     instr_blob = b"".join(encode_instruction(i) for i in code.bytecode)
+    free_blob = _encode_free_slots(list(code.free_slots))
     header = (
         MAGIC_FUNC
         + struct.pack("<I", len(name_bytes))
@@ -162,7 +197,9 @@ def encode_code(code: CodeObject) -> bytes:
             len(code.bytecode),
         )
     )
-    return header + const_blob + nested_blob + instr_blob
+    # free_slots trail the bytecode so nested CodeObjects keep their captures
+    # after ISA round-trip (required once MapLit hoisting introduces frees).
+    return header + const_blob + nested_blob + instr_blob + free_blob
 
 
 def decode_code(data: bytes, offset: int = 0) -> Tuple[CodeObject, int]:
@@ -195,6 +232,8 @@ def decode_code(data: bytes, offset: int = 0) -> Tuple[CodeObject, int]:
         instr, offset = decode_instruction(data, offset)
         bytecode.append(instr)
 
+    free_slots, offset = _decode_free_slots(data, offset)
+
     code = CodeObject(
         name=name,
         bytecode=bytecode,
@@ -202,6 +241,7 @@ def decode_code(data: bytes, offset: int = 0) -> Tuple[CodeObject, int]:
         code_pool=code_pool,
         nlocals=nlocals,
         param_count=param_count,
+        free_slots=free_slots,
     )
     return code, offset
 
