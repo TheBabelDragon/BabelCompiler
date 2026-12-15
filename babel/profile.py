@@ -21,9 +21,29 @@ from .bytecode import Op
 
 PROFILE_SCHEMA_VERSION = "1.0.0"
 
+# Exact built-in types whose ``len()`` is guaranteed not to run user code.
+# Subclasses are intentionally excluded: they may override ``__len__``.
+_SAFE_LEN_TYPES = (str, bytes, bytearray, list, tuple, dict, set, frozenset)
+
+
+def safe_len(value: Any) -> Optional[int]:
+    """Return ``len(value)`` only for exact safe built-in containers.
+
+    Profiling must never invoke arbitrary user ``__len__`` (or other dunder
+    methods) solely to collect statistics.  Returns ``None`` when the
+    measurement cannot be guaranteed safe; callers should omit the
+    observation rather than guess.
+    """
+    if type(value) in _SAFE_LEN_TYPES:
+        return len(value)
+    return None
+
 
 def _type_name(value: Any) -> str:
-    """Stable type label for operand/result distributions."""
+    """Stable type label for operand/result distributions.
+
+    Uses only ``type()`` / ``isinstance`` checks — never calls user methods.
+    """
     if value is None:
         return "unit"
     if isinstance(value, bool):
@@ -112,31 +132,37 @@ class ProfileCollector:
         self.collection_sizes[n] += 1
 
     def record_map_lookup(self, mapping: Any) -> None:
+        """Record one map lookup; size is observed only for safe built-ins."""
         self.map_lookup_count += 1
-        try:
-            size = len(mapping)
-        except TypeError:
-            size = -1
-        self.map_sizes_observed[size] += 1
+        size = safe_len(mapping)
+        if size is not None:
+            self.map_sizes_observed[size] += 1
 
     def record_sha256(self, s: Any) -> None:
         """Record one SHA256 invocation.
 
-        Input size is measured in **UTF-8 bytes** of the string operand
-        (the same encoding the VM uses when hashing), not Python
-        character count.  Non-string operands are recorded as size -1.
+        Input size is measured in **UTF-8 bytes** for exact ``str`` (same
+        encoding the VM hashes).  Exact ``bytes`` / ``bytearray`` use
+        ``len``.  Other types omit the size observation — never call user
+        ``__len__`` solely for profiling.
         """
         self.sha256_count += 1
-        if isinstance(s, str):
-            size = len(s.encode("utf-8"))
-        elif isinstance(s, (bytes, bytearray)):
-            size = len(s)
-        else:
-            try:
-                size = len(s)
-            except TypeError:
-                size = -1
-        self.sha256_input_sizes[size] += 1
+        if type(s) is str:
+            self.sha256_input_sizes[len(s.encode("utf-8"))] += 1
+        elif type(s) in (bytes, bytearray):
+            self.sha256_input_sizes[len(s)] += 1
+
+    def record_seq_length_of(self, value: Any) -> None:
+        """Observe sequence length only when ``safe_len`` succeeds."""
+        n = safe_len(value)
+        if n is not None:
+            self.seq_lengths[n] += 1
+
+    def record_collection_size_of(self, value: Any) -> None:
+        """Observe collection size only when ``safe_len`` succeeds."""
+        n = safe_len(value)
+        if n is not None:
+            self.collection_sizes[n] += 1
 
     def record_map_seq_iteration(self) -> None:
         """Count one attempted MAP_SEQ callback invocation.
