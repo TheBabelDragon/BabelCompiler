@@ -31,6 +31,7 @@ from babel.ir import (
     Lookup,
     MapLit,
     MapSeq,
+    MapType,
     Program,
     SHA256,
     Var,
@@ -41,7 +42,6 @@ from babel.programs.rot13_ir import build_rot13_program, rot13_reference
 from babel.vm import VM
 from reference.angelic_cipher import get_default_cipher
 
-# Canonical inputs used by tools/characterize_workload.py and goldens.
 _SHORT = "hi"
 _MEDIUM = "Hello, World! CH SH TH TS X"
 _LONG = ("The quick brown fox jumps over the lazy dog. " * 8).strip()
@@ -102,6 +102,24 @@ def _micro_program() -> dict:
             params=[("b", BOOL)],
             return_type=INT,
             body=If(Var("b"), Const(1, INT), Const(0, INT)),
+        ),
+        FunctionDef(
+            name="do_map",
+            params=[("xs", ListType(INT)), ("fn", STRING)],
+            return_type=ListType(INT),
+            body=MapSeq(Var("xs"), Var("fn")),
+        ),
+        FunctionDef(
+            name="do_fold",
+            params=[("xs", ListType(INT)), ("fn", STRING)],
+            return_type=INT,
+            body=Fold(Var("xs"), Const(0, INT), Var("fn")),
+        ),
+        FunctionDef(
+            name="do_lookup",
+            params=[("m", MapType(STRING, STRING)), ("k", STRING)],
+            return_type=STRING,
+            body=Lookup(Var("m"), Var("k"), Const("?", STRING)),
         ),
     ]
     return Compiler().compile_program(Program(functions=fns, entry="sum_fold"))
@@ -265,11 +283,13 @@ class TestProfilingCorrectness(unittest.TestCase):
         """SHA256 input size is UTF-8 byte length, not Python character count."""
         pc = ProfileCollector()
         vm = VM(self.codes, profile=pc)
+        # ASCII: chars == bytes
         vm.call("chk", "ab")
         self.assertEqual(pc.sha256_count, 1)
         self.assertEqual(pc.sha256_input_sizes[2], 1)
 
         pc.reset()
+        # Hebrew letter is one character, two UTF-8 bytes
         s = "ש"
         self.assertEqual(len(s), 1)
         self.assertEqual(len(s.encode("utf-8")), 2)
@@ -348,6 +368,87 @@ class TestProfilingCorrectness(unittest.TestCase):
         vm.call("encode", heb)
         self.assertEqual(pc.map_seq_iterations, 4)
         self.assertGreaterEqual(pc.map_lookup_count, 4)
+
+    def test_map_seq_counts_raising_callback_attempts(self):
+        """MAP_SEQ iteration counter includes the raising third call."""
+        pc = ProfileCollector()
+        vm = VM(self.codes, profile=pc)
+        calls = {"n": 0}
+
+        def raise_on_third(x):
+            calls["n"] += 1
+            if calls["n"] >= 3:
+                raise RuntimeError("map-boom")
+            return x + 1
+
+        with self.assertRaises(RuntimeError):
+            vm.call("do_map", [1, 2, 3, 4, 5], raise_on_third)
+        self.assertEqual(calls["n"], 3)
+        self.assertEqual(pc.map_seq_iterations, 3)
+
+    def test_fold_counts_raising_callback_attempts(self):
+        """FOLD iteration counter includes the raising third call."""
+        pc = ProfileCollector()
+        vm = VM(self.codes, profile=pc)
+        calls = {"n": 0}
+
+        def raise_on_third(acc, x):
+            calls["n"] += 1
+            if calls["n"] >= 3:
+                raise RuntimeError("fold-boom")
+            return acc + x
+
+        with self.assertRaises(RuntimeError):
+            vm.call("do_fold", [10, 20, 30, 40], raise_on_third)
+        self.assertEqual(calls["n"], 3)
+        self.assertEqual(pc.fold_iterations, 3)
+
+    def test_map_seq_and_fold_empty_zero_iterations(self):
+        pc = ProfileCollector()
+        vm = VM(self.codes, profile=pc)
+        self.assertEqual(vm.call("do_map", [], lambda x: x), [])
+        self.assertEqual(pc.map_seq_iterations, 0)
+        self.assertEqual(pc.seq_lengths[0], 1)
+
+        pc.reset()
+        self.assertEqual(vm.call("do_fold", [], lambda acc, x: acc + x), 0)
+        self.assertEqual(pc.fold_iterations, 0)
+        self.assertEqual(pc.seq_lengths[0], 1)
+
+    def test_lookup_executes_get_exactly_once(self):
+        """Profiling must not introduce a second mapping.get() call."""
+
+        class CountingMap(dict):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                self.get_calls = 0
+
+            def get(self, key, default=None):
+                self.get_calls += 1
+                return super().get(key, default)
+
+        mapping = CountingMap(a="A", b="B")
+        pc = ProfileCollector()
+        vm = VM(self.codes, profile=pc)
+        self.assertEqual(vm.call("do_lookup", mapping, "a"), "A")
+        self.assertEqual(mapping.get_calls, 1)
+        self.assertEqual(pc.map_lookup_count, 1)
+
+        mapping_off = CountingMap(a="A", b="B")
+        vm_off = VM(self.codes, profile=False)
+        self.assertEqual(vm_off.call("do_lookup", mapping_off, "missing"), "?")
+        self.assertEqual(mapping_off.get_calls, 1)
+
+    def test_profiling_does_not_change_exception_behavior(self):
+        def boom(x):
+            raise ValueError("nope")
+
+        vm_on = VM(self.codes, profile=True)
+        vm_off = VM(self.codes, profile=False)
+        with self.assertRaises(ValueError):
+            vm_on.call("do_map", [1], boom)
+        with self.assertRaises(ValueError):
+            vm_off.call("do_map", [1], boom)
 
 
 class TestDeterministicReports(unittest.TestCase):
