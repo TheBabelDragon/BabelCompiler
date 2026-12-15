@@ -98,85 +98,85 @@ does not decide acceleration priority.
 
 | Dimension | Assessment |
 |-----------|------------|
-| Frequency | **High** — dominate encode/decode and ROT13 per-character work |
-| Computational cost | Low per op (hash/dict), but volume is large |
-| Parallelization | Excellent — independent keys over a shared table |
-| Memory access | Read-mostly tables; good for ROM / parallel CAM |
+| Frequency | **High** (measured) — dominate encode/decode and ROT13 per-character work |
+| Computational cost | Low per op (hash/dict); volume is large (**architectural estimate**, not timed) |
+| Parallelization | Excellent — independent keys over a shared table (**architectural**) |
+| Memory access | Read-mostly tables; good for ROM / parallel CAM (**architectural**) |
 | Data dependencies | None across elements of a batch |
-| HW complexity | Low–medium (table ROM + parallel compare / hash) |
+| HW complexity | Low–medium (table ROM + parallel compare / hash) (**architectural**) |
 | **Verdict** | **Strong candidate** — batch_lookup / batch_has_key already in vector engine |
 
 ### MAP_SEQ
 
 | Dimension | Assessment |
 |-----------|------------|
-| Frequency | **High** — one per encode/decode/rot13 over the character sequence |
+| Frequency | **High** (measured) — one per encode/decode/rot13 over the character sequence |
 | Computational cost | Dominated by the mapped function (closures, lookups) |
-| Parallelization | Data-parallel when the mapped fn is pure and side-effect free |
+| Parallelization | Data-parallel when the mapped fn is pure (**architectural**) |
 | Memory access | Sequential read of input; write of output vector |
 | Data dependencies | Independent iterations |
-| HW complexity | Medium (needs function issue or specialised pipelines) |
+| HW complexity | Medium (**architectural**) |
 | **Verdict** | **Strong candidate** as the outer parallel skeleton; accelerate together with LOOKUP |
 
 ### FOLD
 
 | Dimension | Assessment |
 |-----------|------------|
-| Frequency | **Low** in current cipher workloads (0 in golden profiles) |
+| Frequency | **Low** (measured: 0 in golden profiles) |
 | Computational cost | Sequential by definition |
-| Parallelization | Limited (associative folds can tree-reduce) |
-| Memory access | Sequential |
-| Data dependencies | Carry dependence on accumulator |
-| HW complexity | Medium for general fold; low for known associative ops |
-| **Verdict** | **Defer** — not hot in this workload; revisit if fold-heavy programs appear |
+| Parallelization | Limited (associative folds can tree-reduce) (**architectural**) |
+| **Verdict** | **Defer** — not hot in this workload |
 
 ### SCAN_LONGEST_MATCH
 
 | Dimension | Assessment |
 |-----------|------------|
-| Frequency | **Moderate** — once per transliterate |
-| Computational cost | **High** — O(n × \|keys\|) naive scan; digraph tables make it meaningful |
-| Parallelization | Prefix-dependent; harder than pure map |
-| Memory access | Streaming text + random table probes |
-| Data dependencies | Left-to-right position dependence |
-| HW complexity | Medium–high (specialised scanner / Aho–Corasick style) |
-| **Verdict** | **Strong specialised candidate** — already exposed as vector `scan_longest_match`; worth dedicated hardware later |
+| Frequency | **Moderate** (measured: once per transliterate) |
+| Computational cost | **High** — O(n × \|keys\|) naive scan (**algorithmic**, not wall-clock) |
+| Parallelization | Prefix-dependent; harder than pure map (**architectural**) |
+| **Verdict** | **Strong specialised candidate** — keep as named primitive |
 
 ### Integer arithmetic (ADD)
 
 | Dimension | Assessment |
 |-----------|------------|
-| Frequency | **Low** in current IR lowering (gematria sums are precomputed as string constants) |
-| Computational cost | Trivial |
-| Parallelization | Trivial SIMD |
-| Memory access | Register-only |
-| Data dependencies | Local |
-| HW complexity | Trivial |
-| **Verdict** | **Keep in scalar ALU** for now; batch_add exists for future numeric workloads. Not justified by *this* workload’s dynamic counts. |
+| Frequency | **Low** (measured: essentially absent; gematria precomputed as strings) |
+| **Verdict** | **Keep in scalar ALU** — not justified by this workload’s dynamic counts |
 
 ### SHA256
 
 | Dimension | Assessment |
 |-----------|------------|
-| Frequency | **Low** — once per checksum call |
-| Computational cost | **High** per invocation (64 rounds) |
-| Parallelization | Block-level; pipelineable |
-| Memory access | Streaming message schedule |
-| Data dependencies | Strictly sequential rounds |
-| HW complexity | Medium (standard iterative core already sketched in RTL) |
-| **Verdict** | **Yes, dedicated crypto unit** — cost dominates when checksum is on the critical path; frequency is low but absolute work is large. Already modelled in `rtl/src/sha256_unit.sv`. |
+| Frequency | **Low** (measured: once per checksum) |
+| Computational cost | **High** per invocation (64 rounds; **algorithmic**, not timed here) |
+| **Verdict** | **Yes, dedicated crypto unit** — absolute work is large; RTL model exists |
 
 ### Summary priority (evidence-based)
 
-1. **LOOKUP / HAS_KEY + MAP_SEQ** — highest dynamic volume; ideal for the tiny vector engine.
-2. **SCAN_LONGEST_MATCH** — specialised, high cost per call; keep as a named primitive.
+1. **LOOKUP / HAS_KEY + MAP_SEQ** — highest measured dynamic volume; ideal for the tiny vector engine.
+2. **SCAN_LONGEST_MATCH** — specialised; high algorithmic cost per call.
 3. **SHA256** — dedicated unit; not a vector-lane concern.
 4. **ADD** — not hot here; retain scalar path.
 5. **FOLD** — not observed; defer.
 
 Do **not** accelerate pure bookkeeping opcodes (`LOAD_CONST`, `LOAD_LOCAL`, `RETURN`) despite high counts — they are control overhead, not computational kernels.
 
+No hardware performance claims are made without benchmarks; judgments above mix **measured frequency** with **architectural / algorithmic** cost estimates explicitly labeled as such.
+
 ---
+
+### Measurement note: ROT13 table materialization
+
+The ROT13 IR embeds a `MapLit` table inside the per-character lambda body.
+The compiler therefore emits `BUILD_MAP` + many `LOAD_CONST` on **every**
+character, which appears as very high `LOAD_CONST` / `BUILD_MAP` counts in
+`profiles/rot13.json` (e.g. ~40k `LOAD_CONST` across short+medium+long).
+
+These counts are **correct measurements of the current bytecode**, not
+profiler error.  They indicate a compiler/IR improvement opportunity
+(hoist the table to a once-built constant / global) rather than a need
+to accelerate `BUILD_MAP` itself.  True per-character work is the
+`LOOKUP` count (~388), which is the accelerator-relevant figure.
 
 ## 5. Tests & CI (Phase 5)
 
@@ -193,3 +193,4 @@ Next steps after this milestone:
 - Expand vector engine coverage guided by these profiles.
 - Optional lightweight timing harness (wall-clock kept *outside* canonical JSON).
 - ISA freeze informed by the priority list above.
+- Compiler pass to hoist loop-invariant `MapLit` construction (ROT13 case).
