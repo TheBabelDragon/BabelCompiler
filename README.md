@@ -21,6 +21,7 @@ PYTHONPATH=. python3 -m unittest discover -s tests -v
 | **Cipher lowered to IR** | ✅ `babel/programs/angelic_cipher_ir.py` |
 | **BabelForge VM / bytecode** | ✅ Sprint 3 — semantic conformance (`spec/babel_vm.md`) |
 | **VM profiling & characterization** | ✅ Sprint 4 — opt-in counters, deterministic JSON (`spec/profiling.md`) |
+| **Loop-invariant MapLit hoisting** | ✅ Sprint 5 — semantics-preserving IR pass (`spec/optimize.md`) |
 | Tiny vector engine (reference) | ✅ `babel/vector.py` + accelerated cipher path |
 | RIBBIT transformation contracts | ✅ `spec/ribbit.md` |
 | MIT License | ✅ |
@@ -42,6 +43,15 @@ PYTHONPATH=. python3 tools/characterize_workload.py
 PYTHONPATH=. python3 -m unittest tests.test_profiling -v
 ```
 
+Sprint 5 hoists pure constant `MapLit` nodes out of `MapSeq`/`Fold`
+callbacks when safe, cutting repeated `BUILD_MAP` work (ROT13).  Toggle with
+`Compiler(optimize=False)`.  See [spec/optimize.md](spec/optimize.md).
+
+```bash
+PYTHONPATH=. python3 -m unittest tests.test_optimize -v
+PYTHONPATH=. python3 tools/bench_hoist.py
+```
+
 ## RIBBIT (transformation contracts)
 
 Oracle operations carry explicit contracts: declared claims vs verified results,
@@ -61,12 +71,13 @@ this repository.
 1. **Sprint 2** (done) — Babel semantic model & IR + reference interpreter
 2. **Sprint 3** (done — semantic conformance) — BabelForge VM (stack interpreter for the IR)
 3. **Sprint 4** (done — profiling) — deterministic VM profiling + accelerator suitability assessment
-4. Tiny vector engine → matrix / systolic array
-5. ISA freeze
-6. Memory hierarchy exploration
-7. SystemVerilog RTL
-8. FPGA bring-up
-9. ASIC preparation
+4. **Sprint 5** (done — MapLit hoist) — loop-invariant constant map hoisting (`spec/optimize.md`)
+5. Tiny vector engine → matrix / systolic array
+6. ISA freeze
+7. Memory hierarchy exploration
+8. SystemVerilog RTL
+9. FPGA bring-up
+10. ASIC preparation
 
 ## License
 
