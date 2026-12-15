@@ -4,7 +4,7 @@
     "branch_taken": 0,
     "call_count": 3,
     "collection_sizes": {
-      "52": 388
+      "52": 3
     },
     "entry_calls": {
       "rot13": 3
@@ -18,35 +18,36 @@
     },
     "opcode_by_function": {
       "<lambda>": {
-        "BUILD_MAP": 388,
-        "LOAD_CONST": 40352,
+        "LOAD_GLOBAL": 388,
         "LOAD_LOCAL": 776,
         "LOOKUP": 388,
         "RETURN": 388
       },
       "rot13": {
+        "BUILD_MAP": 3,
         "CALL": 3,
         "CONCAT": 3,
+        "LOAD_CONST": 312,
         "LOAD_GLOBAL": 3,
         "LOAD_LOCAL": 6,
         "MAKE_CLOSURE": 3,
         "MAP_SEQ": 3,
         "RETURN": 3,
-        "STORE_LOCAL": 3
+        "STORE_LOCAL": 6
       }
     },
     "opcode_counts": {
-      "BUILD_MAP": 388,
+      "BUILD_MAP": 3,
       "CALL": 3,
       "CONCAT": 3,
-      "LOAD_CONST": 40352,
-      "LOAD_GLOBAL": 3,
+      "LOAD_CONST": 312,
+      "LOAD_GLOBAL": 391,
       "LOAD_LOCAL": 782,
       "LOOKUP": 388,
       "MAKE_CLOSURE": 3,
       "MAP_SEQ": 3,
       "RETURN": 391,
-      "STORE_LOCAL": 3
+      "STORE_LOCAL": 6
     },
     "seq_lengths": {
       "2": 1,
@@ -55,7 +56,7 @@
     },
     "sha256_count": 0,
     "sha256_input_sizes": {},
-    "total_opcodes": 42319,
+    "total_opcodes": 2285,
     "type_distributions": {
       "LOOKUP:key": {
         "str": 388
