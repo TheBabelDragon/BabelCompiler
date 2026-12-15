@@ -1,0 +1,137 @@
+{
+  "dynamic": {
+    "branch_not_taken": 580,
+    "branch_taken": 174,
+    "call_count": 3,
+    "collection_sizes": {
+      "1": 7134,
+      "2": 13514,
+      "22": 1827,
+      "3": 377,
+      "30": 6
+    },
+    "entry_calls": {
+      "checksum": 3,
+      "decode": 3,
+      "encode": 3,
+      "transliterate": 3
+    },
+    "fold_iterations": 0,
+    "make_closure_count": 6,
+    "map_lookup_count": 1827,
+    "map_seq_iterations": 754,
+    "map_sizes_observed": {
+      "22": 1827
+    },
+    "opcode_by_function": {
+      "<lambda>": {
+        "BUILD_LIST": 13514,
+        "BUILD_MAP": 1827,
+        "BUILD_TUPLE": 7511,
+        "GET": 1218,
+        "HAS_KEY": 377,
+        "JUMP": 580,
+        "JUMP_IF_FALSE": 754,
+        "LOAD_CONST": 96164,
+        "LOAD_LOCAL": 4582,
+        "LOOKUP": 1450,
+        "NOT": 377,
+        "RETURN": 754,
+        "STORE_LOCAL": 1537,
+        "STR_EQ": 377
+      },
+      "checksum": {
+        "LOAD_LOCAL": 3,
+        "RETURN": 3,
+        "SHA256": 3
+      },
+      "decode": {
+        "CONCAT": 3,
+        "LOAD_LOCAL": 3,
+        "MAKE_CLOSURE": 3,
+        "MAP_SEQ": 3,
+        "RETURN": 3
+      },
+      "encode": {
+        "CALL": 3,
+        "LOAD_GLOBAL": 3,
+        "LOAD_LOCAL": 6,
+        "MAKE_CLOSURE": 3,
+        "MAP_SEQ": 3,
+        "RETURN": 3,
+        "STORE_LOCAL": 3
+      },
+      "transliterate": {
+        "BUILD_MAP": 3,
+        "LOAD_CONST": 180,
+        "LOAD_LOCAL": 3,
+        "RETURN": 3,
+        "SCAN_LONGEST_MATCH": 3,
+        "UPPER": 3
+      }
+    },
+    "opcode_counts": {
+      "BUILD_LIST": 13514,
+      "BUILD_MAP": 1830,
+      "BUILD_TUPLE": 7511,
+      "CALL": 3,
+      "CONCAT": 3,
+      "GET": 1218,
+      "HAS_KEY": 377,
+      "JUMP": 580,
+      "JUMP_IF_FALSE": 754,
+      "LOAD_CONST": 96344,
+      "LOAD_GLOBAL": 3,
+      "LOAD_LOCAL": 4597,
+      "LOOKUP": 1450,
+      "MAKE_CLOSURE": 6,
+      "MAP_SEQ": 6,
+      "NOT": 377,
+      "RETURN": 766,
+      "SCAN_LONGEST_MATCH": 3,
+      "SHA256": 3,
+      "STORE_LOCAL": 1540,
+      "STR_EQ": 377,
+      "UPPER": 3
+    },
+    "seq_lengths": {
+      "2": 3,
+      "24": 2,
+      "27": 1,
+      "351": 2,
+      "359": 1
+    },
+    "sha256_count": 3,
+    "sha256_input_sizes": {
+      "2": 1,
+      "24": 1,
+      "351": 1
+    },
+    "total_opcodes": 131265,
+    "type_distributions": {
+      "HAS_KEY:key": {
+        "str": 377
+      },
+      "LOOKUP:key": {
+        "str": 1450
+      },
+      "LOOKUP:result": {
+        "list": 580,
+        "str": 580,
+        "tuple": 290
+      }
+    }
+  },
+  "notes": "merged short+medium+long angelic_cipher pipelines",
+  "schema_version": "1.0.0",
+  "vm_config": {
+    "input_size": "short",
+    "profiling": true
+  },
+  "workload": "angelic_cipher",
+  "workload_inputs": [
+    "short:hi",
+    "medium:Hello, World! CH SH TH TS X",
+    "long:The quick brown fox jumps over the lazy ..."
+  ]
+}
