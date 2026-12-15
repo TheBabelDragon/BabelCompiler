@@ -5,19 +5,27 @@ candidates for hardware acceleration, and provide a **tiny vector
 engine** that batch-executes them while remaining golden-test equivalent
 to the reference oracle.
 
+**Evidence base:** deterministic VM profiling of the Ultimate Angelic
+Cipher and ROT13 workloads (`spec/profiling.md`, `profiles/*.json`).
+Frequency alone does not decide priority — cost, parallelization, and
+HW complexity are weighed together.
+
 ---
 
 ## 1. Opcode profile (Angelic Cipher)
 
-| Opcode | Role in cipher | Accelerator candidate? |
-|--------|----------------|------------------------|
-| `LOOKUP` / `HAS_KEY` | Per-character table lookup | **Yes — batch lookup** |
-| `MAP_SEQ` | Map over characters | **Yes — data-parallel map** |
-| `SCAN_LONGEST_MATCH` | Whole-string transliteration | **Yes — specialized scanner** |
-| `BUILD_MAP` / `LOAD_CONST` | Table construction (once) | No (compile-time / init) |
-| `ADD` | Gematria sums | **Yes — integer ALU / SIMD** |
-| `SHA256` | Checksum | Yes (crypto unit; later) |
-| Control (`JUMP_*`) | Branch on known/unknown char | Predication / mask |
+| Opcode | Role in cipher | Dynamic intensity | Accelerator candidate? |
+|--------|----------------|-------------------|------------------------|
+| `LOOKUP` / `HAS_KEY` | Per-character table lookup | **High** | **Yes — batch lookup** |
+| `MAP_SEQ` | Map over characters | **High** | **Yes — data-parallel map** |
+| `SCAN_LONGEST_MATCH` | Whole-string transliteration | Moderate (high cost) | **Yes — specialized scanner** |
+| `BUILD_MAP` / `LOAD_CONST` | Table construction (once) | High count, low cost | No (compile-time / init) |
+| `ADD` | Gematria sums | **Low** (precomputed in IR) | Scalar only for now |
+| `SHA256` | Checksum | Low frequency, high cost | Yes (crypto unit; later) |
+| `FOLD` | Reductions | **Not observed** | Defer |
+| Control (`JUMP_*`) | Branch on known/unknown char | Moderate | Predication / mask |
+
+Full measurement methodology and per-op assessment: `spec/profiling.md`.
 
 ---
 
