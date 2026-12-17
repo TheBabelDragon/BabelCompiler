@@ -446,8 +446,13 @@ class VM:
         """
         Execute MAP_SEQ.  When the vector backend is enabled and *fn* is a
         proven-pure lookup closure over an exact ``dict`` with safe keys,
-        fuse into single-probe ``batch_lookup``.  Otherwise fall back to the
+        and *seq* is an exact built-in sequence (list, tuple, or str), fuse
+        into single-probe ``batch_lookup``.  Otherwise fall back to the
         scalar per-element path.
+
+        Sequence-type eligibility is checked **before** materialization so
+        generators, custom iterables, and list/tuple subclasses never have
+        their iteration behaviour invoked ahead of the scalar path.
         """
         fused = None
         if self.vector_engine is not None and isinstance(fn, Closure):
@@ -455,20 +460,29 @@ class VM:
 
         if fused is not None:
             mapping, default, default_is_key = fused
-            keys: List[Any] = list(seq)
-            # Runtime domain checks: exact dict + safe key types only.
-            if type(mapping) is not dict or not _keys_are_safe(keys):
+            # Sequence type check first — no materialization of unsafe inputs.
+            seq_t = type(seq)
+            if seq_t not in (list, tuple, str):
+                fused = None
+            elif type(mapping) is not dict:
                 fused = None
             else:
-                if prof is not None:
-                    for _ in keys:
-                        prof.record_map_seq_iteration()
-                    prof.record_map_lookup(mapping)
-                self._vector_fusion_hits += 1
-                if default_is_key:
-                    # Identity default: one get(k, k) probe per key.
-                    return [mapping.get(k, k) for k in keys]
-                return self.vector_engine.batch_lookup(keys, mapping, default)
+                # Safe to materialize: exact list/tuple/str have known iteration.
+                keys: List[Any] = list(seq)
+                if not _keys_are_safe(keys):
+                    fused = None
+                else:
+                    if prof is not None:
+                        for _ in keys:
+                            prof.record_map_seq_iteration()
+                        prof.record_map_lookup(mapping)
+                    self._vector_fusion_hits += 1
+                    if default_is_key:
+                        # Identity default: one get(k, k) probe per key.
+                        return [mapping.get(k, k) for k in keys]
+                    return self.vector_engine.batch_lookup(
+                        keys, mapping, default
+                    )
 
         # Scalar path (also used when vector is disabled or fusion rejected).
         if self.vector_engine is not None:
