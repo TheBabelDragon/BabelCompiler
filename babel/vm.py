@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-BabelForge stack VM (Sprint 3 + Sprint 4 profiling).
+BabelForge stack VM (Sprint 3 + Sprint 4 profiling + Sprint 5 vector backend).
 
 Interprets ``CodeObject`` bytecode produced by ``babel.compiler``.
 Must match the tree-IR interpreter (and therefore the reference oracle)
@@ -8,12 +8,16 @@ on all golden vectors.
 
 Profiling is opt-in via ``profile=True`` or a ``ProfileCollector`` instance.
 When disabled, execution paths are identical to the uninstrumented VM.
+
+Vector execution is opt-in via ``vector=True`` or a ``VectorEngine`` instance.
+Scalar remains the default.  Unsupported or unsafe patterns fall back to
+the scalar path so observable semantics are preserved.
 """
 
 from __future__ import annotations
 
 import hashlib
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 from .bytecode import (
     BytecodeError,
@@ -24,6 +28,7 @@ from .bytecode import (
     verify_code,
 )
 from .profile import ProfileCollector
+from .vector import VectorEngine, get_vector_engine
 
 
 class VMError(Exception):
@@ -46,12 +51,25 @@ class Frame:
         self.free = free or {}
 
 
+class _Unresolved:
+    """Sentinel for unresolved pure loads during fusion analysis."""
+
+    __slots__ = ()
+
+    def __repr__(self) -> str:
+        return "_UNRESOLVED"
+
+
+_UNRESOLVED = _Unresolved()
+
+
 class VM:
     def __init__(
         self,
         functions: Optional[Dict[str, CodeObject]] = None,
         *,
         profile: Union[bool, ProfileCollector, None] = None,
+        vector: Union[bool, VectorEngine, None] = None,
     ):
         self.functions: Dict[str, CodeObject] = functions or {}
         self._builtins: Dict[str, Any] = {
@@ -63,6 +81,29 @@ class VM:
             self.profile = profile
         else:
             self.profile = None
+
+        # Vector backend: opt-in.  Scalar is the default.
+        if vector is True:
+            self.vector_engine: Optional[VectorEngine] = get_vector_engine()
+        elif isinstance(vector, VectorEngine):
+            self.vector_engine = vector
+        else:
+            self.vector_engine = None
+
+        # Observability counters (for tests / benchmarks).
+        self._vector_fusion_hits = 0
+        self._vector_fallback_count = 0
+
+    @property
+    def vector_enabled(self) -> bool:
+        """True when a vector execution backend is active."""
+        return self.vector_engine is not None
+
+    @property
+    def vector_backend_name(self) -> str:
+        if self.vector_engine is None:
+            return "scalar"
+        return type(self.vector_engine).__name__
 
     def register(self, name: str, code: CodeObject) -> None:
         self.functions[name] = code
@@ -89,7 +130,11 @@ class VM:
 
     def _run(self, frame: Frame) -> Any:
         code = frame.code
-        prof = self.profile if (self.profile is not None and self.profile.enabled) else None
+        prof = (
+            self.profile
+            if (self.profile is not None and self.profile.enabled)
+            else None
+        )
         fname = code.name
         while True:
             if frame.ip >= len(code.bytecode):
@@ -205,13 +250,7 @@ class VM:
                 # Sequence-length observation never calls user __len__.
                 if prof is not None:
                     prof.record_seq_length_of(seq)
-                out = []
-                for x in seq:
-                    # Count each *attempted* callback invocation before the
-                    # call so a raising callback is still counted.
-                    if prof is not None:
-                        prof.record_map_seq_iteration()
-                    out.append(self._call_value(fn, x))
+                out = self._map_seq(fn, seq, prof)
                 frame.stack.append(out)
 
             elif op is Op.FOLD:
@@ -297,7 +336,12 @@ class VM:
                 if prof is not None:
                     prof.record_seq_length_of(text)
                     prof.record_collection_size_of(table)
-                frame.stack.append(self._scan_longest_match(text, table))
+                if self.vector_engine is not None:
+                    frame.stack.append(
+                        self.vector_engine.scan_longest_match(text, table)
+                    )
+                else:
+                    frame.stack.append(self._scan_longest_match(text, table))
 
             elif op is Op.SHA256:
                 s = frame.stack.pop()
@@ -362,6 +406,128 @@ class VM:
 
             else:
                 raise VMError(f"unknown opcode {op}")
+
+    # ------------------------------------------------------------------
+    # MAP_SEQ + pure-lookup fusion
+    # ------------------------------------------------------------------
+
+    def _map_seq(
+        self,
+        fn: Any,
+        seq: Any,
+        prof: Optional[ProfileCollector],
+    ) -> List[Any]:
+        """
+        Execute MAP_SEQ.  When the vector backend is enabled and *fn* is a
+        proven-pure lookup closure, fuse into ``batch_lookup``.  Otherwise
+        fall back to the scalar per-element path so side effects, exceptions,
+        and ordering remain identical.
+        """
+        fused = None
+        if self.vector_engine is not None and isinstance(fn, Closure):
+            fused = self._try_pure_lookup_fusion(fn)
+
+        if fused is not None:
+            mapping, default, default_is_key = fused
+            keys: List[Any] = list(seq)
+            if prof is not None:
+                for _ in keys:
+                    prof.record_map_seq_iteration()
+                prof.record_map_lookup(mapping)
+            self._vector_fusion_hits += 1
+            if default_is_key:
+                # default == key for each element (identity-default lookup).
+                mask = self.vector_engine.batch_has_key(keys, mapping)
+                known = self.vector_engine.batch_lookup(keys, mapping, None)
+                out: List[Any] = []
+                for i, k in enumerate(keys):
+                    out.append(known[i] if mask[i] else k)
+                return out
+            return self.vector_engine.batch_lookup(keys, mapping, default)
+
+        # Scalar path (also used when vector is disabled).
+        if self.vector_engine is not None:
+            self._vector_fallback_count += 1
+        out = []
+        for x in seq:
+            if prof is not None:
+                prof.record_map_seq_iteration()
+            out.append(self._call_value(fn, x))
+        return out
+
+    def _try_pure_lookup_fusion(
+        self, fn: Closure
+    ) -> Optional[Tuple[Dict[Any, Any], Any, bool]]:
+        """
+        Conservative eligibility check for pure map-over-lookup fusion.
+
+        Returns (mapping, default, default_is_key) when the closure body is
+        proven equivalent to ``mapping.get(param0, default)`` with a fixed
+        mapping and fixed default (or default == key).
+
+        Returns None when safety cannot be proven.
+        """
+        code = fn.code
+        if code.param_count != 1:
+            return None
+        bc = code.bytecode
+        # Expect exactly 5 instructions: load map, load key, load def, LOOKUP, RETURN
+        if len(bc) != 5:
+            return None
+        if bc[3].op is not Op.LOOKUP or bc[4].op is not Op.RETURN:
+            return None
+
+        mapping = self._resolve_pure_load(code, fn.free, bc[0], expect_dict=True)
+        if mapping is None or mapping is _UNRESOLVED or not isinstance(mapping, dict):
+            return None
+
+        # Instruction 1 must load the single parameter (local 0).
+        if bc[1].op is not Op.LOAD_LOCAL or bc[1].arg != 0:
+            return None
+
+        default_is_key = False
+        default: Any = None
+        if bc[2].op is Op.LOAD_LOCAL and bc[2].arg == 0:
+            default_is_key = True
+            default = None
+        else:
+            default = self._resolve_pure_load(
+                code, fn.free, bc[2], expect_dict=False
+            )
+            if default is _UNRESOLVED:
+                return None
+
+        return (mapping, default, default_is_key)
+
+    def _resolve_pure_load(
+        self,
+        code: CodeObject,
+        free: Dict[str, Any],
+        instr: Instruction,
+        *,
+        expect_dict: bool,
+    ) -> Any:
+        """Resolve a single pure load to a runtime value, or _UNRESOLVED."""
+        if instr.op is Op.LOAD_CONST:
+            if instr.arg < 0 or instr.arg >= len(code.constants):
+                return _UNRESOLVED
+            val = code.constants[instr.arg]
+            if expect_dict and not isinstance(val, dict):
+                return _UNRESOLVED
+            return val
+        if instr.op is Op.LOAD_GLOBAL:
+            if instr.arg < 0 or instr.arg >= len(code.constants):
+                return _UNRESOLVED
+            name = code.constants[instr.arg]
+            if not isinstance(name, str):
+                return _UNRESOLVED
+            if name in free:
+                val = free[name]
+                if expect_dict and not isinstance(val, dict):
+                    return _UNRESOLVED
+                return val
+            return _UNRESOLVED
+        return _UNRESOLVED
 
     @staticmethod
     def _free_names(code: CodeObject) -> set:
