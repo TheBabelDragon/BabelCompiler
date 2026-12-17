@@ -381,13 +381,9 @@ class TestUnsafeCallbacksScalarFallback(unittest.TestCase):
             def get(self, key, default=None):
                 return "OVERRIDE"
 
-        # Host callable MAP_SEQ over keys using a pure-looking path is not
-        # available via IR fusion (free must be exact dict).  Probe the
-        # eligibility helper directly via Closure free dict.
         mapping = WeirdDict(a="A")
         nested = CodeObject(name="<lambda>", param_count=1, nlocals=1)
         nested.local_names = ["c"]
-        # LOAD_GLOBAL table, LOAD_LOCAL 0, LOAD_CONST "?", LOOKUP, RETURN
         idx_name = nested.add_const("table")
         idx_def = nested.add_const("?")
         nested.bytecode = [
@@ -440,8 +436,6 @@ class TestUnsafeCallbacksScalarFallback(unittest.TestCase):
                     return self.v == other.v
                 return self.v == other
 
-        # Build Closure with exact dict of str keys — fusion structure ok,
-        # but keys list with ObservableKey must fall back.
         mapping = {"a": "A"}
         nested = CodeObject(name="<lambda>", param_count=1, nlocals=1)
         nested.local_names = ["c"]
@@ -456,10 +450,8 @@ class TestUnsafeCallbacksScalarFallback(unittest.TestCase):
         ]
         fn = Closure(nested, {"table": mapping})
 
-        # Outer MAP_SEQ over custom keys via host path.
         outer = CodeObject(name="map_custom", param_count=1, nlocals=1)
         outer.local_names = ["seq"]
-        # We need the fn on the stack — inject Closure as const.
         idx_fn = outer.add_const(fn)
         outer.bytecode = [
             Instruction(Op.LOAD_LOCAL, 0),
@@ -472,7 +464,6 @@ class TestUnsafeCallbacksScalarFallback(unittest.TestCase):
         before_hit = vm._vector_fusion_hits
         keys = [ObservableKey("a"), ObservableKey("z")]
         result = vm.call("map_custom", keys)
-        # Scalar path uses mapping.get which hashes ObservableKey once.
         self.assertEqual(result, ["A", "?"])
         self.assertEqual(vm._vector_fallback_count, before_fb + 1)
         self.assertEqual(vm._vector_fusion_hits, before_hit)
@@ -494,14 +485,147 @@ class TestSingleProbeSemantics(unittest.TestCase):
                 self.contains_calls += 1
                 return super().__contains__(key)
 
-        # VectorEngine.batch_lookup uses .get once; do not use on subclasses
-        # for fusion, but the primitive itself must be single-probe.
         d = CountingDict(a=1, b=2)
         eng = VectorEngine()
         out = eng.batch_lookup(["a", "x", "b"], d, 0)
         self.assertEqual(out, [1, 0, 2])
         self.assertEqual(d.get_calls, 3)
         self.assertEqual(d.contains_calls, 0)
+
+
+class TestSequenceTypeEligibility(unittest.TestCase):
+    """Fusion only for exact list/tuple/str; unsafe sequences fall back once."""
+
+    def _pure_lookup_closure(self, table, default="?"):
+        nested = CodeObject(name="<lambda>", param_count=1, nlocals=1)
+        nested.local_names = ["c"]
+        idx_name = nested.add_const("table")
+        idx_def = nested.add_const(default)
+        nested.bytecode = [
+            Instruction(Op.LOAD_GLOBAL, idx_name),
+            Instruction(Op.LOAD_LOCAL, 0),
+            Instruction(Op.LOAD_CONST, idx_def),
+            Instruction(Op.LOOKUP),
+            Instruction(Op.RETURN),
+        ]
+        return Closure(nested, {"table": table})
+
+    def _map_vm(self, table, vector=True):
+        fn = self._pure_lookup_closure(table)
+        code = CodeObject(name="map_seq", param_count=1, nlocals=1)
+        code.local_names = ["seq"]
+        idx_fn = code.add_const(fn)
+        code.bytecode = [
+            Instruction(Op.LOAD_LOCAL, 0),
+            Instruction(Op.LOAD_CONST, idx_fn),
+            Instruction(Op.MAP_SEQ),
+            Instruction(Op.RETURN),
+        ]
+        return VM({"map_seq": code}, vector=vector)
+
+    def test_exact_list_fuses(self):
+        table = {"a": "A", "b": "B"}
+        vm = self._map_vm(table)
+        before_hit = vm._vector_fusion_hits
+        before_fb = vm._vector_fallback_count
+        result = vm.call("map_seq", ["a", "x", "b"])
+        self.assertEqual(result, ["A", "?", "B"])
+        self.assertEqual(vm._vector_fusion_hits, before_hit + 1)
+        self.assertEqual(vm._vector_fallback_count, before_fb)
+
+    def test_exact_tuple_fuses(self):
+        table = {"a": "A"}
+        vm = self._map_vm(table)
+        before_hit = vm._vector_fusion_hits
+        before_fb = vm._vector_fallback_count
+        result = vm.call("map_seq", ("a", "z"))
+        self.assertEqual(result, ["A", "?"])
+        self.assertEqual(vm._vector_fusion_hits, before_hit + 1)
+        self.assertEqual(vm._vector_fallback_count, before_fb)
+
+    def test_exact_str_fuses(self):
+        table = {"a": "A", "b": "B"}
+        vm = self._map_vm(table)
+        before_hit = vm._vector_fusion_hits
+        before_fb = vm._vector_fallback_count
+        result = vm.call("map_seq", "abx")
+        self.assertEqual(result, ["A", "B", "?"])
+        self.assertEqual(vm._vector_fusion_hits, before_hit + 1)
+        self.assertEqual(vm._vector_fallback_count, before_fb)
+
+    def test_generator_falls_back_once(self):
+        table = {"a": "A"}
+        vm = self._map_vm(table)
+        before_hit = vm._vector_fusion_hits
+        before_fb = vm._vector_fallback_count
+        result = vm.call("map_seq", (c for c in ["a", "z"]))
+        self.assertEqual(result, ["A", "?"])
+        self.assertEqual(vm._vector_fusion_hits, before_hit)
+        self.assertEqual(vm._vector_fallback_count, before_fb + 1)
+
+    def test_custom_iterable_mutating_map_falls_back(self):
+        table = {"a": "A", "b": "B"}
+
+        class MutatingIterable:
+            def __init__(self, items, mapping):
+                self._items = items
+                self._mapping = mapping
+                self.iter_calls = 0
+
+            def __iter__(self):
+                self.iter_calls += 1
+                for i, x in enumerate(self._items):
+                    if i == 1:
+                        self._mapping.clear()
+                    yield x
+
+        it = MutatingIterable(["a", "b"], table)
+        vm = self._map_vm(table)
+        before_hit = vm._vector_fusion_hits
+        before_fb = vm._vector_fallback_count
+        result = vm.call("map_seq", it)
+        self.assertEqual(result, ["A", "?"])
+        self.assertEqual(it.iter_calls, 1)
+        self.assertEqual(vm._vector_fusion_hits, before_hit)
+        self.assertEqual(vm._vector_fallback_count, before_fb + 1)
+
+    def test_list_subclass_falls_back(self):
+        class ObservableList(list):
+            def __iter__(self):
+                for x in list.__iter__(self):
+                    yield x
+
+        table = {"a": "A"}
+        vm = self._map_vm(table)
+        before_hit = vm._vector_fusion_hits
+        before_fb = vm._vector_fallback_count
+        result = vm.call("map_seq", ObservableList(["a", "z"]))
+        self.assertEqual(result, ["A", "?"])
+        self.assertEqual(vm._vector_fusion_hits, before_hit)
+        self.assertEqual(vm._vector_fallback_count, before_fb + 1)
+
+    def test_tuple_subclass_falls_back(self):
+        class ObservableTuple(tuple):
+            def __iter__(self):
+                for x in tuple.__iter__(self):
+                    yield x
+
+        table = {"a": "A"}
+        vm = self._map_vm(table)
+        before_hit = vm._vector_fusion_hits
+        before_fb = vm._vector_fallback_count
+        result = vm.call("map_seq", ObservableTuple(("a", "z")))
+        self.assertEqual(result, ["A", "?"])
+        self.assertEqual(vm._vector_fusion_hits, before_hit)
+        self.assertEqual(vm._vector_fallback_count, before_fb + 1)
+
+    def test_scalar_vector_agree_on_safe_sequences(self):
+        table = {"x": "X", "y": "Y"}
+        s = self._map_vm(table, vector=False)
+        v = self._map_vm(table, vector=True)
+        self.assertEqual(s.call("map_seq", ["x", "z", "y"]), v.call("map_seq", ["x", "z", "y"]))
+        self.assertEqual(s.call("map_seq", ("x", "z")), v.call("map_seq", ("x", "z")))
+        self.assertEqual(s.call("map_seq", "xy"), v.call("map_seq", "xy"))
 
 
 class TestProfilingIndependentOfVector(unittest.TestCase):
