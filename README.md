@@ -21,6 +21,7 @@ PYTHONPATH=. python3 -m unittest discover -s tests -v
 | **Cipher lowered to IR** | ✅ `babel/programs/angelic_cipher_ir.py` |
 | **BabelForge VM / bytecode** | ✅ Sprint 3 — semantic conformance (`spec/babel_vm.md`) |
 | **VM profiling & characterization** | ✅ Sprint 4 — opt-in counters, deterministic JSON (`spec/profiling.md`) |
+| **Vector execution backend** | ✅ Sprint 5 — opt-in VectorEngine in VM (`spec/accelerator.md`) |
 | Tiny vector engine (reference) | ✅ `babel/vector.py` + accelerated cipher path |
 | RIBBIT transformation contracts | ✅ `spec/ribbit.md` |
 | MIT License | ✅ |
@@ -42,6 +43,34 @@ PYTHONPATH=. python3 tools/characterize_workload.py
 PYTHONPATH=. python3 -m unittest tests.test_profiling -v
 ```
 
+## Vector execution backend (Sprint 5)
+
+Optional VM backend that routes eligible operations through
+`babel.vector.VectorEngine`.  Scalar remains the default; vector is
+opt-in and independent of profiling.
+
+```python
+from babel.vm import VM
+
+vm = VM(codes)                 # scalar (default)
+vm = VM(codes, vector=True)    # opt-in vector backend
+```
+
+- `SCAN_LONGEST_MATCH` uses the vector scanner when enabled.
+- Pure map-over-lookup `MAP_SEQ` patterns may fuse into `batch_lookup`.
+- Unsafe / unproven callbacks fall back to scalar execution.
+- Differential tests: `tests/test_vector_vm.py`.
+- Timing harness: `tools/benchmark_vector.py` (reports measured times;
+  does not claim unsupported speedups).
+
+See [spec/accelerator.md](spec/accelerator.md) for architecture, fusion
+eligibility rules, semantic guarantees, and known limitations.
+
+```bash
+PYTHONPATH=. python3 -m unittest tests.test_vector_vm -v
+PYTHONPATH=. python3 tools/benchmark_vector.py
+```
+
 ## RIBBIT (transformation contracts)
 
 Oracle operations carry explicit contracts: declared claims vs verified results,
@@ -61,8 +90,8 @@ this repository.
 1. **Sprint 2** (done) — Babel semantic model & IR + reference interpreter
 2. **Sprint 3** (done — semantic conformance) — BabelForge VM (stack interpreter for the IR)
 3. **Sprint 4** (done — profiling) — deterministic VM profiling + accelerator suitability assessment
-4. Tiny vector engine → matrix / systolic array
-5. ISA freeze
+4. **Sprint 5** (done — vector execution backend) — optional VectorEngine integration in VM
+5. ISA freeze (informed by fusion coverage + measured crossover points)
 6. Memory hierarchy exploration
 7. SystemVerilog RTL
 8. FPGA bring-up

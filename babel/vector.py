@@ -1,10 +1,18 @@
 # -*- coding: utf-8 -*-
 """
-Tiny vector engine (Sprint 4).
+Tiny vector engine (Sprint 4 + Sprint 5 safety).
 
 Batch primitives that mirror accelerator-worthy Babel opcodes.
 All results must match the scalar reference / VM on golden vectors.
 See ``spec/accelerator.md``.
+
+Semantic contract for batch_lookup / batch_has_key:
+  - Intended for exact ``dict`` instances with safe key types
+    (str, bytes, int, bool, float, None, or tuples thereof).
+  - Each key is probed **once** (``dict.get`` / ``in``), matching the
+    scalar VM's single ``mapping.get(key, default)`` behaviour.
+  - Not claimed equivalent for arbitrary mapping subclasses or custom
+    ``__hash__`` / ``__eq__`` keys.
 """
 
 from __future__ import annotations
@@ -26,13 +34,14 @@ class VectorEngine:
     def batch_lookup(
         self, keys: Sequence[K], table: Dict[K, V], default: V
     ) -> List[V]:
-        """For each key: table[key] if present else default."""
-        return [table[k] if k in table else default for k in keys]
+        """For each key: single ``table.get(key, default)`` probe."""
+        # One probe per key — matches scalar mapping.get(key, default).
+        return [table.get(k, default) for k in keys]
 
     def batch_has_key(
         self, keys: Sequence[K], table: Dict[K, Any]
     ) -> List[bool]:
-        """Boolean presence mask aligned with keys."""
+        """Boolean presence mask; one ``in`` probe per key."""
         return [k in table for k in keys]
 
     def batch_map(self, seq: Sequence[T], fn: Callable[[T], Any]) -> List[Any]:
@@ -67,9 +76,15 @@ class VectorEngine:
     ) -> str:
         """
         Left-to-right longest-match scan (same algorithm as the VM opcode).
-        Keys tried longest-first; unmatched characters pass through.
+
+        Keys tried longest-first; equal-length keys ordered lexicographically
+        (matches scalar ``sorted(..., key=lambda k: (-len(k), k))``).
+        Unmatched characters pass through.
+
+        Callers must ensure ``type(table) is dict`` and ``type(text) is str``;
+        the VM falls back to scalar for unsupported types.
         """
-        keys = sorted(table.keys(), key=len, reverse=True)
+        keys = sorted(table.keys(), key=lambda k: (-len(k), k))
         out: List[str] = []
         i = 0
         n = len(text)
