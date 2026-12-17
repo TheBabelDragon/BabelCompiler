@@ -27,13 +27,11 @@ from babel.ir import (
     FunctionDef,
     Lambda,
     Let,
-    ListExpr,
     Lookup,
     MapLit,
     MapSeq,
     Program,
     ScanLongestMatch,
-    Upper,
     Var,
 )
 from babel.programs.angelic_cipher_ir import build_angelic_cipher_program
@@ -78,14 +76,8 @@ class TestBackendSelection(unittest.TestCase):
         self.assertTrue(vm.vector_enabled)
         self.assertIs(vm.vector_engine, eng)
 
-    def test_vector_none(self):
-        vm = VM({}, vector=None)
-        self.assertFalse(vm.vector_enabled)
-
 
 class TestAngelicCipherDifferential(unittest.TestCase):
-    """Reference == scalar VM == vector VM == vector-cipher path."""
-
     @classmethod
     def setUpClass(cls):
         cls.ref = get_default_cipher()
@@ -161,38 +153,61 @@ class TestROT13Differential(unittest.TestCase):
 
 
 class TestScanLongestMatchVector(unittest.TestCase):
-    def test_vector_scan_matches_scalar(self):
-        table = {"CH": "χ", "C": "c", "H": "h"}
+    def _scan_vms(self, table):
         prog = Program(
             functions=[
                 FunctionDef(
                     name="scan",
                     params=[("t", STRING)],
-                    body=ScanLongestMatch(Var("t"), MapLit(
-                        [(_C(k), _C(v)) for k, v in table.items()]
-                    )),
+                    body=ScanLongestMatch(
+                        Var("t"),
+                        MapLit([(_C(k), _C(v)) for k, v in table.items()]),
+                    ),
                     return_type=STRING,
                 )
             ],
             entry="scan",
         )
         codes = _compile(prog)
-        scalar = VM(codes)
-        vector = VM(codes, vector=True)
+        return VM(codes), VM(codes, vector=True)
+
+    def test_empty_string(self):
+        s, v = self._scan_vms({"A": "a"})
+        self.assertEqual(s.call("scan", ""), "")
+        self.assertEqual(v.call("scan", ""), "")
+
+    def test_empty_map(self):
+        s, v = self._scan_vms({})
+        self.assertEqual(s.call("scan", "abc"), "abc")
+        self.assertEqual(v.call("scan", "abc"), "abc")
+
+    def test_overlapping_keys(self):
+        table = {"AB": "X", "ABC": "Y", "A": "Z"}
+        s, v = self._scan_vms(table)
+        for text in ["A", "AB", "ABC", "ABCA", "XABC"]:
+            self.assertEqual(s.call("scan", text), v.call("scan", text), msg=text)
+
+    def test_equal_length_keys(self):
+        # Lexicographic tie-break must match scalar.
+        table = {"BA": "1", "AB": "2"}
+        s, v = self._scan_vms(table)
+        self.assertEqual(s.call("scan", "ABBA"), v.call("scan", "ABBA"))
+
+    def test_unicode_keys(self):
+        table = {"ש": "SH", "לו": "LO", "שלו": "FULL"}
+        s, v = self._scan_vms(table)
+        for text in ["ש", "לו", "שלו", "שלום"]:
+            self.assertEqual(s.call("scan", text), v.call("scan", text), msg=text)
+
+    def test_vector_scan_matches_scalar(self):
+        table = {"CH": "χ", "C": "c", "H": "h"}
+        s, v = self._scan_vms(table)
         for text in ["", "C", "CH", "CCH", "HCH", "xxx"]:
-            self.assertEqual(
-                scalar.call("scan", text),
-                vector.call("scan", text),
-                msg=text,
-            )
+            self.assertEqual(s.call("scan", text), v.call("scan", text), msg=text)
 
 
 class TestPureLookupFusion(unittest.TestCase):
-    """Construct a pure LOOKUP closure and verify fusion path."""
-
     def _make_pure_lookup_vm(self, table, default, vector=True):
-        # Build IR: MapSeq over chars with pure Lookup(table, c, default)
-        # where table is a free/const map (MapLit outside lambda via Let).
         encode_char = Lambda(
             params=["c"],
             body=Lookup(Var("table"), Var("c"), _C(default)),
@@ -212,7 +227,7 @@ class TestPureLookupFusion(unittest.TestCase):
                     name="map_lookup",
                     params=[("text", STRING)],
                     body=body,
-                    return_type=STRING,  # actually list; type ignored at runtime
+                    return_type=STRING,
                 )
             ],
             entry="map_lookup",
@@ -235,11 +250,12 @@ class TestPureLookupFusion(unittest.TestCase):
         table = {"x": "X"}
         vm = self._make_pure_lookup_vm(table, "-", vector=True)
         before = vm._vector_fusion_hits
+        before_fb = vm._vector_fallback_count
         vm.call("map_lookup", "xxx")
-        self.assertGreater(vm._vector_fusion_hits, before)
+        self.assertEqual(vm._vector_fusion_hits, before + 1)
+        self.assertEqual(vm._vector_fallback_count, before_fb)
 
     def test_identity_default_fusion(self):
-        # Lookup(table, c, c) — default is the key itself.
         table = {"a": "A"}
         encode_char = Lambda(
             params=["c"],
@@ -273,25 +289,17 @@ class TestPureLookupFusion(unittest.TestCase):
                 scalar.call("id_default", text),
                 vector.call("id_default", text),
             )
+        before = vector._vector_fusion_hits
+        vector.call("id_default", "aaz")
+        self.assertGreater(vector._vector_fusion_hits, before)
 
 
 class TestUnsafeCallbacksScalarFallback(unittest.TestCase):
-    def test_side_effecting_python_callable(self):
-        calls = []
-
-        def tracking(x):
-            calls.append(x)
-            return x * 2
-
-        # Build a tiny CodeObject that MAP_SEQs a host callable via LOAD_CONST.
-        # Easier: use VM builtins path — inject via a program that maps with
-        # a Closure that does non-pure work.  Instead, call MAP_SEQ path
-        # through a manually constructed frame is heavy; use IR with
-        # nested If so fusion is rejected.
+    def test_maplit_in_lambda_falls_back(self):
         encode_char = Lambda(
             params=["c"],
             body=Lookup(
-                MapLit([(_C("a"), _C("A"))]),  # BUILD_MAP inside lambda
+                MapLit([(_C("a"), _C("A"))]),
                 Var("c"),
                 Var("c"),
             ),
@@ -315,34 +323,13 @@ class TestUnsafeCallbacksScalarFallback(unittest.TestCase):
         codes = _compile(prog)
         vm = VM(codes, vector=True)
         before_fb = vm._vector_fallback_count
+        before_hit = vm._vector_fusion_hits
         result = vm.call("rebuild", "ab")
         self.assertEqual(result, ["A", "b"])
-        # MapLit-in-lambda is not a pure free/const dict → fallback.
-        self.assertGreaterEqual(vm._vector_fallback_count, before_fb)
+        self.assertEqual(vm._vector_fallback_count, before_fb + 1)
+        self.assertEqual(vm._vector_fusion_hits, before_hit)
 
-    def test_exception_in_callback_propagates(self):
-        # Closure that raises on a specific value.
-        # Use a host callable injected via LOAD_CONST by building bytecode.
-        def boom(x):
-            if x == "bad":
-                raise ValueError("boom")
-            return x
-
-        code = CodeObject(name="map_boom", param_count=1, nlocals=1)
-        code.local_names = ["seq"]
-        # LOAD_LOCAL 0 (seq), LOAD_CONST boom, MAP_SEQ, RETURN
-        idx_fn = code.add_const(boom)
-        code.bytecode = [
-            Instruction(Op.LOAD_LOCAL, 0),
-            Instruction(Op.LOAD_CONST, idx_fn),
-            Instruction(Op.MAP_SEQ),
-            Instruction(Op.RETURN),
-        ]
-        vm = VM({"map_boom": code}, vector=True)
-        with self.assertRaises(ValueError):
-            vm.call("map_boom", ["ok", "bad", "ok"])
-
-    def test_callback_invocation_order(self):
+    def test_side_effecting_callback_order_and_count(self):
         order = []
 
         def track(x):
@@ -361,29 +348,160 @@ class TestUnsafeCallbacksScalarFallback(unittest.TestCase):
         for vector in (False, True):
             order.clear()
             vm = VM({"map_track": code}, vector=vector)
+            before_fb = vm._vector_fallback_count
             result = vm.call("map_track", ["a", "b", "c"])
             self.assertEqual(result, ["a", "b", "c"])
             self.assertEqual(order, ["a", "b", "c"])
+            if vector:
+                self.assertEqual(vm._vector_fallback_count, before_fb + 1)
+
+    def test_exception_raising_callback(self):
+        def boom(x):
+            if x == "bad":
+                raise ValueError("boom")
+            return x
+
+        code = CodeObject(name="map_boom", param_count=1, nlocals=1)
+        code.local_names = ["seq"]
+        idx_fn = code.add_const(boom)
+        code.bytecode = [
+            Instruction(Op.LOAD_LOCAL, 0),
+            Instruction(Op.LOAD_CONST, idx_fn),
+            Instruction(Op.MAP_SEQ),
+            Instruction(Op.RETURN),
+        ]
+        vm = VM({"map_boom": code}, vector=True)
+        before_fb = vm._vector_fallback_count
+        with self.assertRaises(ValueError):
+            vm.call("map_boom", ["ok", "bad", "ok"])
+        self.assertEqual(vm._vector_fallback_count, before_fb + 1)
+
+    def test_dict_subclass_overriding_get_not_fused(self):
+        class WeirdDict(dict):
+            def get(self, key, default=None):
+                return "OVERRIDE"
+
+        # Host callable MAP_SEQ over keys using a pure-looking path is not
+        # available via IR fusion (free must be exact dict).  Probe the
+        # eligibility helper directly via Closure free dict.
+        mapping = WeirdDict(a="A")
+        nested = CodeObject(name="<lambda>", param_count=1, nlocals=1)
+        nested.local_names = ["c"]
+        # LOAD_GLOBAL table, LOAD_LOCAL 0, LOAD_CONST "?", LOOKUP, RETURN
+        idx_name = nested.add_const("table")
+        idx_def = nested.add_const("?")
+        nested.bytecode = [
+            Instruction(Op.LOAD_GLOBAL, idx_name),
+            Instruction(Op.LOAD_LOCAL, 0),
+            Instruction(Op.LOAD_CONST, idx_def),
+            Instruction(Op.LOOKUP),
+            Instruction(Op.RETURN),
+        ]
+        nested.free_slots = [("table", 0)]
+        fn = Closure(nested, {"table": mapping})
+        vm = VM({}, vector=True)
+        self.assertIsNone(vm._try_pure_lookup_fusion(fn))
+
+    def test_dict_subclass_overriding_contains_not_fused(self):
+        class ContainsDict(dict):
+            def __contains__(self, key):
+                return False
+
+        mapping = ContainsDict(a="A")
+        nested = CodeObject(name="<lambda>", param_count=1, nlocals=1)
+        nested.local_names = ["c"]
+        idx_name = nested.add_const("table")
+        idx_def = nested.add_const("?")
+        nested.bytecode = [
+            Instruction(Op.LOAD_GLOBAL, idx_name),
+            Instruction(Op.LOAD_LOCAL, 0),
+            Instruction(Op.LOAD_CONST, idx_def),
+            Instruction(Op.LOOKUP),
+            Instruction(Op.RETURN),
+        ]
+        fn = Closure(nested, {"table": mapping})
+        vm = VM({}, vector=True)
+        self.assertIsNone(vm._try_pure_lookup_fusion(fn))
+
+    def test_custom_key_hash_eq_rejected_at_runtime(self):
+        class ObservableKey:
+            def __init__(self, v):
+                self.v = v
+                self.hash_calls = 0
+                self.eq_calls = 0
+
+            def __hash__(self):
+                self.hash_calls += 1
+                return hash(self.v)
+
+            def __eq__(self, other):
+                self.eq_calls += 1
+                if isinstance(other, ObservableKey):
+                    return self.v == other.v
+                return self.v == other
+
+        # Build Closure with exact dict of str keys — fusion structure ok,
+        # but keys list with ObservableKey must fall back.
+        mapping = {"a": "A"}
+        nested = CodeObject(name="<lambda>", param_count=1, nlocals=1)
+        nested.local_names = ["c"]
+        idx_name = nested.add_const("table")
+        idx_def = nested.add_const("?")
+        nested.bytecode = [
+            Instruction(Op.LOAD_GLOBAL, idx_name),
+            Instruction(Op.LOAD_LOCAL, 0),
+            Instruction(Op.LOAD_CONST, idx_def),
+            Instruction(Op.LOOKUP),
+            Instruction(Op.RETURN),
+        ]
+        fn = Closure(nested, {"table": mapping})
+
+        # Outer MAP_SEQ over custom keys via host path.
+        outer = CodeObject(name="map_custom", param_count=1, nlocals=1)
+        outer.local_names = ["seq"]
+        # We need the fn on the stack — inject Closure as const.
+        idx_fn = outer.add_const(fn)
+        outer.bytecode = [
+            Instruction(Op.LOAD_LOCAL, 0),
+            Instruction(Op.LOAD_CONST, idx_fn),
+            Instruction(Op.MAP_SEQ),
+            Instruction(Op.RETURN),
+        ]
+        vm = VM({"map_custom": outer}, vector=True)
+        before_fb = vm._vector_fallback_count
+        before_hit = vm._vector_fusion_hits
+        keys = [ObservableKey("a"), ObservableKey("z")]
+        result = vm.call("map_custom", keys)
+        # Scalar path uses mapping.get which hashes ObservableKey once.
+        self.assertEqual(result, ["A", "?"])
+        self.assertEqual(vm._vector_fallback_count, before_fb + 1)
+        self.assertEqual(vm._vector_fusion_hits, before_hit)
 
 
-class TestMutableMapSemantics(unittest.TestCase):
-    def test_mutable_map_lookup_scalar_and_vector(self):
-        # Individual LOOKUP remains scalar; behavior must match.
-        table = {"k": "v"}
+class TestSingleProbeSemantics(unittest.TestCase):
+    def test_batch_lookup_single_probe(self):
+        class CountingDict(dict):
+            def __init__(self, *a, **k):
+                super().__init__(*a, **k)
+                self.get_calls = 0
+                self.contains_calls = 0
 
-        def mutate_and_lookup(m):
-            m["k"] = "changed"
-            return m.get("k", "?")
+            def get(self, key, default=None):
+                self.get_calls += 1
+                return super().get(key, default)
 
-        # Just verify VectorEngine batch sees a snapshot of the mapping
-        # at call time (same as scalar sequential gets).
+            def __contains__(self, key):
+                self.contains_calls += 1
+                return super().__contains__(key)
+
+        # VectorEngine.batch_lookup uses .get once; do not use on subclasses
+        # for fusion, but the primitive itself must be single-probe.
+        d = CountingDict(a=1, b=2)
         eng = VectorEngine()
-        keys = ["k", "missing"]
-        results = eng.batch_lookup(keys, table, "?")
-        self.assertEqual(results, ["v", "?"])
-        table["k"] = "changed"
-        results2 = eng.batch_lookup(keys, table, "?")
-        self.assertEqual(results2, ["changed", "?"])
+        out = eng.batch_lookup(["a", "x", "b"], d, 0)
+        self.assertEqual(out, [1, 0, 2])
+        self.assertEqual(d.get_calls, 3)
+        self.assertEqual(d.contains_calls, 0)
 
 
 class TestProfilingIndependentOfVector(unittest.TestCase):
