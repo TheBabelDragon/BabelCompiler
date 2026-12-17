@@ -62,6 +62,25 @@ class _Unresolved:
 
 _UNRESOLVED = _Unresolved()
 
+# Key types with predictable built-in hashing / equality.  Custom classes
+# and dict subclasses are rejected so fusion never claims equivalence for
+# observable __hash__/__eq__/get/__contains__ overrides.
+_SAFE_KEY_TYPES = (str, bytes, bytearray, int, float, bool, type(None))
+
+
+def _is_safe_key_type(key: Any) -> bool:
+    """True when *key* (and nested tuple elements) use built-in hash/eq."""
+    t = type(key)
+    if t in _SAFE_KEY_TYPES:
+        return True
+    if t is tuple:
+        return all(_is_safe_key_type(x) for x in key)
+    return False
+
+
+def _keys_are_safe(keys: List[Any]) -> bool:
+    return all(_is_safe_key_type(k) for k in keys)
+
 
 class VM:
     def __init__(
@@ -336,11 +355,18 @@ class VM:
                 if prof is not None:
                     prof.record_seq_length_of(text)
                     prof.record_collection_size_of(table)
-                if self.vector_engine is not None:
+                # Vector path only for exact dict + str; otherwise scalar.
+                if (
+                    self.vector_engine is not None
+                    and type(table) is dict
+                    and type(text) is str
+                ):
                     frame.stack.append(
                         self.vector_engine.scan_longest_match(text, table)
                     )
                 else:
+                    if self.vector_engine is not None:
+                        self._vector_fallback_count += 1
                     frame.stack.append(self._scan_longest_match(text, table))
 
             elif op is Op.SHA256:
@@ -419,9 +445,9 @@ class VM:
     ) -> List[Any]:
         """
         Execute MAP_SEQ.  When the vector backend is enabled and *fn* is a
-        proven-pure lookup closure, fuse into ``batch_lookup``.  Otherwise
-        fall back to the scalar per-element path so side effects, exceptions,
-        and ordering remain identical.
+        proven-pure lookup closure over an exact ``dict`` with safe keys,
+        fuse into single-probe ``batch_lookup``.  Otherwise fall back to the
+        scalar per-element path.
         """
         fused = None
         if self.vector_engine is not None and isinstance(fn, Closure):
@@ -430,22 +456,21 @@ class VM:
         if fused is not None:
             mapping, default, default_is_key = fused
             keys: List[Any] = list(seq)
-            if prof is not None:
-                for _ in keys:
-                    prof.record_map_seq_iteration()
-                prof.record_map_lookup(mapping)
-            self._vector_fusion_hits += 1
-            if default_is_key:
-                # default == key for each element (identity-default lookup).
-                mask = self.vector_engine.batch_has_key(keys, mapping)
-                known = self.vector_engine.batch_lookup(keys, mapping, None)
-                out: List[Any] = []
-                for i, k in enumerate(keys):
-                    out.append(known[i] if mask[i] else k)
-                return out
-            return self.vector_engine.batch_lookup(keys, mapping, default)
+            # Runtime domain checks: exact dict + safe key types only.
+            if type(mapping) is not dict or not _keys_are_safe(keys):
+                fused = None
+            else:
+                if prof is not None:
+                    for _ in keys:
+                        prof.record_map_seq_iteration()
+                    prof.record_map_lookup(mapping)
+                self._vector_fusion_hits += 1
+                if default_is_key:
+                    # Identity default: one get(k, k) probe per key.
+                    return [mapping.get(k, k) for k in keys]
+                return self.vector_engine.batch_lookup(keys, mapping, default)
 
-        # Scalar path (also used when vector is disabled).
+        # Scalar path (also used when vector is disabled or fusion rejected).
         if self.vector_engine is not None:
             self._vector_fallback_count += 1
         out = []
@@ -457,7 +482,7 @@ class VM:
 
     def _try_pure_lookup_fusion(
         self, fn: Closure
-    ) -> Optional[Tuple[Dict[Any, Any], Any, bool]]:
+    ) -> Optional[Tuple[Any, Any, bool]]:
         """
         Conservative eligibility check for pure map-over-lookup fusion.
 
@@ -465,7 +490,8 @@ class VM:
         proven equivalent to ``mapping.get(param0, default)`` with a fixed
         mapping and fixed default (or default == key).
 
-        Returns None when safety cannot be proven.
+        Requires ``type(mapping) is dict`` (not isinstance).  Returns None
+        when safety cannot be proven.
         """
         code = fn.code
         if code.param_count != 1:
@@ -478,7 +504,10 @@ class VM:
             return None
 
         mapping = self._resolve_pure_load(code, fn.free, bc[0], expect_dict=True)
-        if mapping is None or mapping is _UNRESOLVED or not isinstance(mapping, dict):
+        if mapping is None or mapping is _UNRESOLVED:
+            return None
+        # Exact dict only — subclasses with overridden get/__contains__ rejected.
+        if type(mapping) is not dict:
             return None
 
         # Instruction 1 must load the single parameter (local 0).
@@ -512,7 +541,7 @@ class VM:
             if instr.arg < 0 or instr.arg >= len(code.constants):
                 return _UNRESOLVED
             val = code.constants[instr.arg]
-            if expect_dict and not isinstance(val, dict):
+            if expect_dict and type(val) is not dict:
                 return _UNRESOLVED
             return val
         if instr.op is Op.LOAD_GLOBAL:
@@ -523,7 +552,7 @@ class VM:
                 return _UNRESOLVED
             if name in free:
                 val = free[name]
-                if expect_dict and not isinstance(val, dict):
+                if expect_dict and type(val) is not dict:
                     return _UNRESOLVED
                 return val
             return _UNRESOLVED
