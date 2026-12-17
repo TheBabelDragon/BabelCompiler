@@ -129,15 +129,20 @@ A `MAP_SEQ` callback may be fused only when **all** of the following hold:
 4. Mapping is resolved from a free variable or constant pool entry
    (no `BUILD_MAP` inside the body).
 5. The default is a constant, a free variable, or the key itself (`param0`).
-6. All keys in the sequence are **safe key types**:
+6. The MAP_SEQ input sequence has **`type(seq) in (list, tuple, str)`** —
+   checked *before* materialization.  Generators, iterators, custom
+   iterables, and list/tuple subclasses are rejected so user-defined
+   iteration is never invoked ahead of the scalar path.
+7. All keys in the sequence are **safe key types**:
    `str`, `bytes`, `bytearray`, `int`, `float`, `bool`, `None`, or tuples
    thereof.  Custom classes with observable `__hash__` / `__eq__` are rejected.
-7. No other opcodes, no nested calls, no control flow.
+8. No other opcodes, no nested calls, no control flow.
 
 **Rejected** (execute scalar; `_vector_fallback_count` increments):
 
 - `dict` subclasses (any override of lookup behaviour).
 - Custom key types with user-defined hashing or equality.
+- Generators, iterators, custom iterables, list/tuple subclasses.
 - Closures that rebuild maps each iteration (e.g. ROT13 `MapLit`-in-lambda).
 - Side-effecting or exception-raising callbacks.
 - Multi-parameter or higher-order bodies.
@@ -163,7 +168,9 @@ probe per key — never a double `has_key` + `lookup` pair.
 Any of: disabled vector backend, non-Closure callback, multi-param
 closure, non-LOOKUP body, map constructed inside the closure, control
 flow, nested calls, non-exact-`dict` mapping, unsafe key types,
-unsupported SCAN inputs → **scalar path** with observable fallback counter.
+unsafe sequence types (generators / custom iterables / subclasses),
+unsupported SCAN inputs → **scalar path** with observable fallback counter
+(exactly one increment per rejected MAP_SEQ).
 
 ---
 
